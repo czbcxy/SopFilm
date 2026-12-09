@@ -1,0 +1,733 @@
+import CaptureEngine
+import FilmRenderer
+import FramingCore
+import SwiftUI
+
+/// The 5-Second Film Workbench: tweak theme, aspect ratio, step copy, focus pan,
+/// privacy glass blocks, delete frames, copy long strip, and export PNG / interactive HTML.
+public struct WorkbenchView: View {
+    @ObservedObject var viewModel: WorkbenchViewModel
+
+    @State private var lastDragTranslation: CGSize = .zero
+
+    public init(viewModel: WorkbenchViewModel) {
+        self.viewModel = viewModel
+    }
+
+    public var body: some View {
+        VStack(spacing: 0) {
+            topActionBar
+            Divider()
+
+            if !viewModel.permissionStatus.isFullyAuthorized {
+                permissionBanner
+                Divider()
+            }
+
+            if viewModel.steps.isEmpty {
+                emptyStateView
+            } else {
+                mainWorkbenchSplit
+            }
+        }
+        .frame(minWidth: 1080, minHeight: 700)
+        .background(Color(nsColor: .windowBackgroundColor))
+        .overlay(alignment: .bottom) {
+            if let toast = viewModel.statusToast {
+                toastPill(toast)
+                    .padding(.bottom, 18)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(.easeInOut(duration: 0.2), value: viewModel.statusToast)
+        .sheet(isPresented: $viewModel.showAIPolishSheet) {
+            AIPolishSettingsSheet(
+                config: viewModel.aiPolishConfig,
+                onSave: { newConfig in
+                    viewModel.saveAIPolishConfig(newConfig)
+                    viewModel.showAIPolishSheet = false
+                },
+                onCancel: {
+                    viewModel.showAIPolishSheet = false
+                }
+            )
+        }
+        .onAppear {
+            viewModel.refreshPermissions()
+        }
+    }
+
+    // MARK: - Top Minimalist Action Bar
+
+    private var topActionBar: some View {
+        HStack(spacing: 12) {
+            // Record / Stop primary button
+            Button(action: { viewModel.toggleRecording() }) {
+                HStack(spacing: 6) {
+                    Image(systemName: viewModel.isRecording ? "stop.circle.fill" : "record.circle")
+                        .foregroundStyle(viewModel.isRecording ? .white : .red)
+                    Text(viewModel.isRecording ? "停止录制 (⌥⇧R)" : "开始录制 (⌥⇧R)")
+                        .fontWeight(.semibold)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(
+                    viewModel.isRecording ? Color.red : Color.primary.opacity(0.08),
+                    in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                )
+                .foregroundStyle(viewModel.isRecording ? .white : .primary)
+            }
+            .buttonStyle(.plain)
+
+            // Instant Demo Sample loader
+            Button(action: { viewModel.loadDemoSample() }) {
+                Label("载入示例胶片", systemImage: "sparkles.rectangle.stack")
+                    .font(.system(size: 12.5, weight: .medium))
+            }
+            .buttonStyle(.bordered)
+
+            Divider().frame(height: 22)
+
+            // 4 Theme Switcher Pills
+            HStack(spacing: 4) {
+                ForEach(FilmThemeID.allCases) { theme in
+                    let isSelected = viewModel.selectedTheme == theme
+                    Button(action: { viewModel.selectedTheme = theme }) {
+                        HStack(spacing: 5) {
+                            Circle()
+                                .fill(themeSwatchColor(theme))
+                                .frame(width: 9, height: 9)
+                                .overlay(Circle().stroke(Color.primary.opacity(0.25), lineWidth: 0.7))
+                            Text(theme.displayName)
+                                .font(.system(size: 12, weight: isSelected ? .semibold : .regular))
+                        }
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 5)
+                        .background(
+                            isSelected ? Color.accentColor.opacity(0.16) : Color.clear,
+                            in: RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                .stroke(isSelected ? Color.accentColor : Color.clear, lineWidth: 1)
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .help(theme.subtitle)
+                }
+            }
+
+            // Aspect Ratio Picker (16:10 / 4:3)
+            Picker("", selection: $viewModel.selectedAspectRatio) {
+                ForEach(FilmAspectRatio.allCases) { ratio in
+                    Text(ratio.rawValue).tag(ratio)
+                }
+            }
+            .pickerStyle(.segmented)
+            .frame(width: 112)
+
+            Spacer()
+
+            // Optional Async AI Polish
+            Button(action: {
+                Task { await viewModel.runAIPolish() }
+            }) {
+                if viewModel.isPolishingCopy {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Label("润色文案", systemImage: "wand.and.stars")
+                        .font(.system(size: 12.5))
+                }
+            }
+            .buttonStyle(.bordered)
+            .disabled(viewModel.steps.isEmpty || viewModel.isPolishingCopy)
+            .help("异步无 Prompt 图标文案润色")
+
+            Button(action: { viewModel.showAIPolishSheet = true }) {
+                Image(systemName: "slider.horizontal.3")
+            }
+            .buttonStyle(.bordered)
+            .help("AI 润色设置")
+
+            Divider().frame(height: 22)
+
+            // One-click Copy Long Strip + Export PNG + Export HTML
+            Button(action: { viewModel.copyLongStripToClipboard() }) {
+                Label("复制长图", systemImage: "doc.on.clipboard")
+                    .font(.system(size: 12.5, weight: .semibold))
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(viewModel.steps.isEmpty)
+
+            Button(action: { viewModel.exportLongStripPNG() }) {
+                Label("PNG", systemImage: "photo")
+                    .font(.system(size: 12.5))
+            }
+            .buttonStyle(.bordered)
+            .disabled(viewModel.steps.isEmpty)
+
+            Button(action: { viewModel.exportInteractiveHTML() }) {
+                Label("交互 HTML", systemImage: "globe")
+                    .font(.system(size: 12.5))
+            }
+            .buttonStyle(.bordered)
+            .disabled(viewModel.steps.isEmpty)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+    }
+
+    // MARK: - Permission Guidance Banner
+
+    private var permissionBanner: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "lock.shield")
+                .font(.system(size: 16))
+                .foregroundStyle(.orange)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text("需要系统权限才能实时录屏与识别控件（未授权也可先点「载入示例胶片」预览全部效果）")
+                    .font(.system(size: 12.5, weight: .medium))
+                HStack(spacing: 12) {
+                    Label(
+                        viewModel.permissionStatus.screenRecordingGranted ? "屏幕录制：已授权" : "屏幕录制：未授权",
+                        systemImage: viewModel.permissionStatus.screenRecordingGranted ? "checkmark.circle.fill" : "exclamationmark.circle"
+                    )
+                    .foregroundStyle(viewModel.permissionStatus.screenRecordingGranted ? .green : .orange)
+                    .font(.system(size: 11.5))
+
+                    Label(
+                        viewModel.permissionStatus.accessibilityGranted ? "辅助功能：已授权" : "辅助功能：未授权",
+                        systemImage: viewModel.permissionStatus.accessibilityGranted ? "checkmark.circle.fill" : "exclamationmark.circle"
+                    )
+                    .foregroundStyle(viewModel.permissionStatus.accessibilityGranted ? .green : .orange)
+                    .font(.system(size: 11.5))
+                }
+            }
+
+            Spacer()
+
+            if !viewModel.permissionStatus.screenRecordingGranted {
+                Button("前往开启屏幕录制") {
+                    viewModel.requestScreenRecording()
+                }
+                .controlSize(.small)
+            }
+            if !viewModel.permissionStatus.accessibilityGranted {
+                Button("前往开启辅助功能") {
+                    viewModel.requestAccessibility()
+                }
+                .controlSize(.small)
+            }
+            Button("刷新状态") {
+                viewModel.refreshPermissions()
+            }
+            .controlSize(.small)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 9)
+        .background(Color.orange.opacity(0.08))
+    }
+
+    // MARK: - Empty Welcome State
+
+    private var emptyStateView: some View {
+        VStack(spacing: 18) {
+            Spacer()
+            Image(systemName: "film.stack")
+                .font(.system(size: 52))
+                .foregroundStyle(.secondary)
+
+            Text("点哪生哪 · SOP 胶片")
+                .font(.system(size: 24, weight: .bold))
+
+            Text("按 ⌥⇧R 一键开始录制：每点击一次自动锁定操作前瞬间，智能居中构图、本地脱敏，5 秒出片。")
+                .font(.system(size: 13.5))
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 460)
+
+            HStack(spacing: 12) {
+                Button(action: { viewModel.toggleRecording() }) {
+                    Label("立即开始录制 (⌥⇧R)", systemImage: "record.circle")
+                        .font(.system(size: 13.5, weight: .semibold))
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
+                }
+                .buttonStyle(.borderedProminent)
+
+                Button(action: { viewModel.loadDemoSample() }) {
+                    Label("载入 4 步高保真示例胶片", systemImage: "sparkles")
+                        .font(.system(size: 13.5, weight: .medium))
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
+                }
+                .buttonStyle(.bordered)
+            }
+            Spacer()
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    // MARK: - Main 3-Column Workbench Split
+
+    private var mainWorkbenchSplit: some View {
+        HSplitView {
+            leftFilmstripRail
+                .frame(minWidth: 210, idealWidth: 232, maxWidth: 280)
+
+            centerPreviewStage
+                .frame(minWidth: 520, maxWidth: .infinity)
+
+            rightInspectorPanel
+                .frame(minWidth: 260, idealWidth: 290, maxWidth: 340)
+        }
+    }
+
+    private var leftFilmstripRail: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text("胶片分镜 (\(viewModel.steps.count))")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Picker("", selection: $viewModel.previewMode) {
+                    ForEach(PreviewMode.allCases) { mode in
+                        Text(mode.rawValue).tag(mode)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .controlSize(.small)
+                .frame(width: 132)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+
+            Divider()
+
+            ScrollView {
+                LazyVStack(spacing: 10) {
+                    ForEach(viewModel.steps) { step in
+                        let isSelected = viewModel.selectedStep?.stepId == step.stepId
+                        stepRailCard(step: step, isSelected: isSelected)
+                    }
+                }
+                .padding(10)
+            }
+        }
+        .background(Color(nsColor: .controlBackgroundColor).opacity(0.5))
+    }
+
+    private func stepRailCard(step: SOPStepEvent, isSelected: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ZStack(alignment: .topTrailing) {
+                Group {
+                    if let cardImg = viewModel.renderedCardCache[step.stepId] {
+                        Image(decorative: cardImg, scale: 2.0)
+                            .resizable()
+                            .aspectRatio(contentMode: .fit)
+                    } else {
+                        Rectangle()
+                            .fill(Color.secondary.opacity(0.15))
+                            .aspectRatio(1.3, contentMode: .fit)
+                    }
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+
+                Button(action: { viewModel.deleteStep(step.stepId) }) {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 14))
+                        .foregroundStyle(.white, Color.black.opacity(0.65))
+                }
+                .buttonStyle(.plain)
+                .padding(5)
+                .help("删除此帧")
+            }
+
+            HStack(spacing: 6) {
+                Text(String(format: "%02d", step.index))
+                    .font(.system(size: 10.5, weight: .bold, design: .monospaced))
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 2)
+                    .background(Color.accentColor.opacity(0.16), in: RoundedRectangle(cornerRadius: 4))
+                    .foregroundStyle(Color.accentColor)
+
+                Text(step.resolvedTitle)
+                    .font(.system(size: 12, weight: .medium))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+
+                Spacer()
+
+                let activeMasks = step.sensitiveRectsNorm.filter(\.enabled).count
+                if activeMasks > 0 {
+                    Label("\(activeMasks)", systemImage: "eye.slash.fill")
+                        .font(.system(size: 10))
+                        .foregroundStyle(.orange)
+                }
+            }
+        }
+        .padding(7)
+        .background(
+            isSelected ? Color.accentColor.opacity(0.12) : Color(nsColor: .controlBackgroundColor),
+            in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .stroke(isSelected ? Color.accentColor : Color.primary.opacity(0.08), lineWidth: isSelected ? 1.5 : 1)
+        )
+        .contentShape(Rectangle())
+        .onTapGesture {
+            viewModel.selectedStepID = step.stepId
+            viewModel.previewMode = .singleFrame
+        }
+    }
+
+    // MARK: - Center Preview Stage
+
+    private var centerPreviewStage: some View {
+        VStack(spacing: 0) {
+            if viewModel.previewMode == .longStrip {
+                longStripPreview
+            } else if let step = viewModel.selectedStep {
+                singleStepInteractivePreview(step: step)
+            }
+        }
+        .background(Color(nsColor: .underPageBackgroundColor))
+    }
+
+    private func singleStepInteractivePreview(step: SOPStepEvent) -> some View {
+        VStack(spacing: 10) {
+            HStack {
+                Label("拖动画面可微调特写裁剪焦点", systemImage: "hand.draw")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                if step.customFocusNorm != nil {
+                    Button("恢复智能焦点") {
+                        viewModel.resetFocus(for: step.stepId)
+                    }
+                    .controlSize(.small)
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 10)
+
+            GeometryReader { geo in
+                if let rendered = viewModel.renderedCardCache[step.stepId] {
+                    let imgAspect = CGFloat(rendered.width) / max(CGFloat(rendered.height), 1)
+                    let maxW = max(geo.size.width - 32, 100)
+                    let maxH = max(geo.size.height - 24, 100)
+                    let displaySize: CGSize = {
+                        if maxW / maxH > imgAspect {
+                            return CGSize(width: maxH * imgAspect, height: maxH)
+                        } else {
+                            return CGSize(width: maxW, height: maxW / imgAspect)
+                        }
+                    }()
+
+                    ZStack {
+                        Image(decorative: rendered, scale: 2.0)
+                            .resizable()
+                            .aspectRatio(contentMode: .fit)
+                            .frame(width: displaySize.width, height: displaySize.height)
+                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .shadow(color: Color.black.opacity(0.22), radius: 16, y: 8)
+                            .gesture(
+                                DragGesture(minimumDistance: 3)
+                                    .onChanged { value in
+                                        let dx = (value.translation.width - lastDragTranslation.width) / max(displaySize.width, 1)
+                                        let dy = (value.translation.height - lastDragTranslation.height) / max(displaySize.height, 1)
+                                        lastDragTranslation = value.translation
+                                        viewModel.nudgeFocus(for: step.stepId, deltaViewportNorm: CGSize(width: dx, height: dy))
+                                    }
+                                    .onEnded { _ in
+                                        lastDragTranslation = .zero
+                                    }
+                            )
+                    }
+                    .frame(width: geo.size.width, height: geo.size.height)
+                }
+            }
+
+            // Quick interactive privacy chips bar below preview
+            if !step.sensitiveRectsNorm.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        Text("脱敏遮罩点击开关：")
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundStyle(.secondary)
+                        ForEach(step.sensitiveRectsNorm) { region in
+                            Button(action: {
+                                viewModel.toggleSensitiveRegion(stepID: step.stepId, regionID: region.id)
+                            }) {
+                                HStack(spacing: 4) {
+                                    Image(systemName: region.enabled ? "eye.slash.fill" : "eye")
+                                        .font(.system(size: 10.5))
+                                    Text(region.kind.displayName)
+                                        .font(.system(size: 11.5, weight: .medium))
+                                    if let preview = region.matchedPreview {
+                                        Text(preview)
+                                            .font(.system(size: 10.5, design: .monospaced))
+                                            .opacity(0.75)
+                                    }
+                                }
+                                .padding(.horizontal, 9)
+                                .padding(.vertical, 4)
+                                .background(
+                                    region.enabled ? Color.orange.opacity(0.18) : Color.secondary.opacity(0.12),
+                                    in: Capsule()
+                                )
+                                .overlay(
+                                    Capsule().stroke(region.enabled ? Color.orange : Color.secondary.opacity(0.3), lineWidth: 1)
+                                )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 12)
+                }
+            }
+        }
+    }
+
+    private var longStripPreview: some View {
+        ScrollView {
+            VStack(spacing: 14) {
+                if let strip = viewModel.renderedLongStrip {
+                    Image(decorative: strip, scale: 2.0)
+                        .resizable()
+                        .aspectRatio(contentMode: .fit)
+                        .frame(maxWidth: 740)
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .shadow(color: Color.black.opacity(0.2), radius: 14, y: 6)
+                        .padding(20)
+                } else {
+                    Text("正在生成长图预览…")
+                        .foregroundStyle(.secondary)
+                        .padding(40)
+                }
+            }
+            .frame(maxWidth: .infinity)
+        }
+    }
+
+    // MARK: - Right Inspector Panel
+
+    private var rightInspectorPanel: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                // Document Title
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("胶片总标题")
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                    TextField("输入 SOP 指南标题", text: $viewModel.documentTitle)
+                        .textFieldStyle(.roundedBorder)
+                        .onChange(of: viewModel.documentTitle) { _, _ in
+                            viewModel.rerenderAll()
+                        }
+                }
+
+                Divider()
+
+                if let step = viewModel.selectedStep {
+                    // Step Headline Editor
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Text("第 \(step.index) 步文案")
+                                .font(.system(size: 11.5, weight: .semibold))
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            Text(step.windowContext.appName)
+                                .font(.system(size: 10.5))
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(Color.secondary.opacity(0.12), in: Capsule())
+                        }
+
+                        TextField(
+                            "步骤文案",
+                            text: Binding(
+                                get: { step.customTitle ?? step.resolvedTitle },
+                                set: { viewModel.updateTitle(for: step.stepId, title: $0) }
+                            )
+                        )
+                        .textFieldStyle(.roundedBorder)
+                    }
+
+                    // Framing Diagnostics
+                    if let framing = viewModel.selectedFraming {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("智能特写构图")
+                                .font(.system(size: 11.5, weight: .semibold))
+                                .foregroundStyle(.secondary)
+
+                            LabeledContent("放大倍率") {
+                                Text(String(format: "%.2fx (上限 1.60x)", framing.zoomFactor))
+                                    .font(.system(size: 11.5, design: .monospaced))
+                            }
+                            LabeledContent("目标拾取") {
+                                Text(step.targetRectNorm.source.displayBadge)
+                                    .font(.system(size: 11.5))
+                            }
+                            LabeledContent("雷达小地图") {
+                                Text(framing.minimap.map { cornerLabel($0.corner) } ?? "全景无需开启")
+                                    .font(.system(size: 11.5))
+                            }
+                            if step.customFocusNorm != nil {
+                                Button("重置为自动构图焦点") {
+                                    viewModel.resetFocus(for: step.stepId)
+                                }
+                                .controlSize(.small)
+                            }
+                        }
+                        .font(.system(size: 12))
+                        .padding(10)
+                        .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
+                    }
+
+                    // Privacy Masks Section
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Text("端侧毛玻璃脱敏")
+                                .font(.system(size: 11.5, weight: .semibold))
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            Text("\(step.sensitiveRectsNorm.count) 处")
+                                .font(.system(size: 11))
+                                .foregroundStyle(.secondary)
+                        }
+
+                        if step.sensitiveRectsNorm.isEmpty {
+                            Text("当前帧未检出高危密钥、邮箱或手机号。")
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(.secondary)
+                                .padding(.vertical, 4)
+                        } else {
+                            ForEach(step.sensitiveRectsNorm) { region in
+                                Toggle(isOn: Binding(
+                                    get: { region.enabled },
+                                    set: { _ in viewModel.toggleSensitiveRegion(stepID: step.stepId, regionID: region.id) }
+                                )) {
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        Text(region.kind.displayName)
+                                            .font(.system(size: 12, weight: .medium))
+                                        if let preview = region.matchedPreview {
+                                            Text(preview)
+                                                .font(.system(size: 10.5, design: .monospaced))
+                                                .foregroundStyle(.secondary)
+                                        }
+                                    }
+                                }
+                                .toggleStyle(.switch)
+                                .controlSize(.small)
+                            }
+                        }
+                    }
+
+                    Divider()
+
+                    Button(role: .destructive, action: { viewModel.deleteStep(step.stepId) }) {
+                        Label("删除当前步骤帧", systemImage: "trash")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                }
+
+                Spacer(minLength: 12)
+            }
+            .padding(14)
+        }
+        .background(Color(nsColor: .controlBackgroundColor).opacity(0.45))
+    }
+
+    // MARK: - Helpers
+
+    private func toastPill(_ message: String) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "checkmark.circle.fill")
+                .foregroundStyle(.green)
+            Text(message)
+                .font(.system(size: 12.5, weight: .medium))
+                .foregroundStyle(.white)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 9)
+        .background(
+            Capsule().fill(Color.black.opacity(0.84))
+        )
+        .shadow(color: Color.black.opacity(0.25), radius: 10, y: 4)
+    }
+
+    private func themeSwatchColor(_ theme: FilmThemeID) -> Color {
+        switch theme {
+        case .darkroomSilver: return Color(red: 0.96, green: 0.62, blue: 0.04)
+        case .fujiWarmWhite: return Color(red: 0.06, green: 0.46, blue: 0.43)
+        case .auroraStudio: return Color(red: 0.22, green: 0.74, blue: 0.97)
+        case .minimalDocWhite: return Color(red: 0.12, green: 0.15, blue: 0.22)
+        }
+    }
+
+    private func cornerLabel(_ corner: MinimapCorner) -> String {
+        switch corner {
+        case .bottomRight: return "右下角避让"
+        case .bottomLeft: return "左下角避让"
+        case .topRight: return "右上角避让"
+        case .topLeft: return "左上角避让"
+        }
+    }
+}
+
+// MARK: - Optional AI Polish Settings Sheet
+
+private struct AIPolishSettingsSheet: View {
+    @State private var draft: AIPolishConfig
+    let onSave: (AIPolishConfig) -> Void
+    let onCancel: () -> Void
+
+    init(config: AIPolishConfig, onSave: @escaping (AIPolishConfig) -> Void, onCancel: @escaping () -> Void) {
+        _draft = State(initialValue: config)
+        self.onSave = onSave
+        self.onCancel = onCancel
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("可选无 Prompt 异步 AI 图标文案润色")
+                .font(.system(size: 16, weight: .bold))
+
+            Text("开启后，停止录制出片时会在后台异步为步骤补充精准图标与更自然的中文标题（绝不阻塞出片；未填写 API Key 时使用纯本地规则润色，100% 离线）。")
+                .font(.system(size: 12))
+                .foregroundStyle(.secondary)
+
+            Toggle("出片后自动异步润色文案", isOn: $draft.enabled)
+
+            Divider()
+
+            VStack(alignment: .leading, spacing: 8) {
+                Text("OpenAI 兼容接口（可选，留空即纯本地润色）")
+                    .font(.system(size: 12, weight: .semibold))
+                TextField("Endpoint URL", text: $draft.endpointURL)
+                    .textFieldStyle(.roundedBorder)
+                SecureField("API Key (可选)", text: $draft.apiKey)
+                    .textFieldStyle(.roundedBorder)
+                TextField("Model (如 gpt-4o-mini)", text: $draft.model)
+                    .textFieldStyle(.roundedBorder)
+            }
+
+            HStack {
+                Spacer()
+                Button("取消", action: onCancel)
+                Button("保存设置") {
+                    onSave(draft)
+                }
+                .buttonStyle(.borderedProminent)
+            }
+            .padding(.top, 8)
+        }
+        .padding(20)
+        .frame(width: 440)
+    }
+}
