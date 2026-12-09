@@ -1,0 +1,240 @@
+<Window x:Class="SopFilm.App.UI.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="点哪生哪 · SOP Film (Windows 工作台)"
+        Icon="pack://application:,,,/Assets/app.ico"
+        Width="1260"
+        Height="820"
+        MinWidth="960"
+        MinHeight="640"
+        Background="#11131A"
+        Foreground="#F3F4F6"
+        FontFamily="Microsoft YaHei UI"
+        WindowStartupLocation="CenterScreen">
+    <Window.Resources>
+        <Style x:Key="ToolbarButton" TargetType="Button">
+            <Setter Property="Background" Value="#202432" />
+            <Setter Property="Foreground" Value="#F3F4F6" />
+            <Setter Property="BorderBrush" Value="#343B52" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="12,6" />
+            <Setter Property="Margin" Value="0,0,8,0" />
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="Cursor" Value="Hand" />
+        </Style>
+        <Style x:Key="PrimaryButton" TargetType="Button" BasedOn="{StaticResource ToolbarButton}">
+            <Setter Property="Background" Value="#F59E0B" />
+            <Setter Property="Foreground" Value="#11131A" />
+            <Setter Property="BorderBrush" Value="#F59E0B" />
+            <Setter Property="FontWeight" Value="Bold" />
+        </Style>
+    </Window.Resources>
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- Responsive Two-Row Top Toolbar -->
+        <Border Grid.Row="0" Background="#181B24" BorderBrush="#2A3042" BorderThickness="0,0,0,1" Padding="16,10">
+            <StackPanel>
+                <!-- Row 1: Recording, Demo & Preview Mode -->
+                <DockPanel LastChildFill="False" Margin="0,0,0,10">
+                    <StackPanel Orientation="Horizontal" DockPanel.Dock="Left" VerticalAlignment="Center">
+                        <TextBlock Text="点哪生哪" FontSize="17" FontWeight="Bold" Foreground="#F59E0B" VerticalAlignment="Center" Margin="0,0,6,0" />
+                        <TextBlock Text="SOP Film" FontSize="13" Foreground="#9CA3AF" VerticalAlignment="Center" Margin="0,0,18,0" />
+
+                        <Button x:Name="RecordToggleBtn"
+                                Content="● 开始录制 (Alt+Shift+R)"
+                                Style="{StaticResource PrimaryButton}"
+                                Click="OnRecordToggleClick" />
+                        <Button Content="加载 4 步示例胶片"
+                                Style="{StaticResource ToolbarButton}"
+                                Click="OnLoadDemoClick" />
+                        <Button Content="清空步骤"
+                                Style="{StaticResource ToolbarButton}"
+                                Click="OnClearStepsClick" />
+                    </StackPanel>
+
+                    <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
+                        <Button x:Name="LongStripModeBtn"
+                                Content="成品长图"
+                                Style="{StaticResource PrimaryButton}"
+                                Click="OnLongStripModeClick" />
+                        <Button x:Name="SingleFrameModeBtn"
+                                Content="单步精修"
+                                Style="{StaticResource ToolbarButton}"
+                                Margin="0"
+                                Click="OnSingleFrameModeClick" />
+                    </StackPanel>
+                </DockPanel>
+
+                <!-- Row 2: Document Title, Theme, Aspect Ratio & Export -->
+                <DockPanel LastChildFill="False">
+                    <StackPanel Orientation="Horizontal" DockPanel.Dock="Left" VerticalAlignment="Center">
+                        <TextBlock Text="标题:" Foreground="#9CA3AF" VerticalAlignment="Center" Margin="0,0,6,0" FontSize="12" />
+                        <TextBox x:Name="DocumentTitleBox"
+                                 Width="210"
+                                 Height="28"
+                                 VerticalContentAlignment="Center"
+                                 Padding="8,0"
+                                 Background="#11131A"
+                                 Foreground="#F3F4F6"
+                                 BorderBrush="#343B52"
+                                 CaretBrush="#F59E0B"
+                                 Margin="0,0,14,0"
+                                 LostFocus="OnDocumentTitleChanged" />
+
+                        <TextBlock Text="主题:" Foreground="#9CA3AF" VerticalAlignment="Center" Margin="0,0,6,0" FontSize="12" />
+                        <ComboBox x:Name="ThemeCombo"
+                                  Width="136"
+                                  Height="28"
+                                  Margin="0,0,12,0"
+                                  SelectionChanged="OnThemeSelectionChanged">
+                            <ComboBoxItem Content="暗房银盐" Tag="DarkroomSilver" IsSelected="True" />
+                            <ComboBoxItem Content="富士暖白" Tag="FujiWarmWhite" />
+                            <ComboBoxItem Content="极光工作室" Tag="AuroraStudio" />
+                            <ComboBoxItem Content="极简文档白" Tag="MinimalDocWhite" />
+                        </ComboBox>
+
+                        <TextBlock Text="画幅:" Foreground="#9CA3AF" VerticalAlignment="Center" Margin="0,0,6,0" FontSize="12" />
+                        <ComboBox x:Name="AspectCombo"
+                                  Width="112"
+                                  Height="28"
+                                  SelectionChanged="OnAspectSelectionChanged">
+                            <ComboBoxItem Content="16:10 宽幅" Tag="Ratio16x10" IsSelected="True" />
+                            <ComboBoxItem Content="4:3 竖流" Tag="Ratio4x3" />
+                        </ComboBox>
+                    </StackPanel>
+
+                    <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
+                        <Button Content="一键复制长图"
+                                Style="{StaticResource ToolbarButton}"
+                                Click="OnCopyClipboardClick" />
+                        <Button Content="导出 PNG 长图"
+                                Style="{StaticResource ToolbarButton}"
+                                Click="OnExportPngClick" />
+                        <Button Content="导出交互 HTML"
+                                Style="{StaticResource ToolbarButton}"
+                                Margin="0"
+                                Click="OnExportHtmlClick" />
+                    </StackPanel>
+                </DockPanel>
+            </StackPanel>
+        </Border>
+
+        <!-- Main Split Area -->
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="300" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <!-- Left Rail: Step Timeline + Inspector -->
+            <Border Grid.Column="0" Background="#161922" BorderBrush="#2A3042" BorderThickness="0,0,1,0">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <Border Grid.Row="0" Padding="14,10" BorderBrush="#252B3B" BorderThickness="0,0,0,1">
+                        <DockPanel>
+                            <TextBlock x:Name="StepsHeaderLabel" Text="胶片分镜 (0 步)" FontWeight="SemiBold" FontSize="13" DockPanel.Dock="Left" />
+                            <TextBlock Text="100% 本地渲染" Foreground="#9CA3AF" FontSize="11" DockPanel.Dock="Right" HorizontalAlignment="Right" />
+                        </DockPanel>
+                    </Border>
+
+                    <ListBox x:Name="StepsListBox"
+                             Grid.Row="1"
+                             Background="Transparent"
+                             BorderThickness="0"
+                             Foreground="#F3F4F6"
+                             Padding="8"
+                             SelectionChanged="OnStepSelectionChanged">
+                        <ListBox.ItemContainerStyle>
+                            <Style TargetType="ListBoxItem">
+                                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                <Setter Property="Padding" Value="8" />
+                                <Setter Property="Margin" Value="0,0,0,6" />
+                                <Setter Property="Background" Value="#1E2230" />
+                                <Setter Property="BorderBrush" Value="#2D3448" />
+                                <Setter Property="BorderThickness" Value="1" />
+                            </Style>
+                        </ListBox.ItemContainerStyle>
+                    </ListBox>
+
+                    <!-- Step Inspector -->
+                    <Border Grid.Row="2" Background="#1A1E2B" BorderBrush="#2A3042" BorderThickness="0,1,0,0" Padding="12">
+                        <StackPanel x:Name="InspectorPanel">
+                            <TextBlock Text="当前步骤精修" FontWeight="SemiBold" FontSize="12.5" Foreground="#F59E0B" Margin="0,0,0,8" />
+
+                            <TextBlock Text="步骤文案:" FontSize="11.5" Foreground="#9CA3AF" Margin="0,0,0,4" />
+                            <TextBox x:Name="StepTitleEditBox"
+                                     Height="28"
+                                     VerticalContentAlignment="Center"
+                                     Padding="8,0"
+                                     Background="#11131A"
+                                     Foreground="#F3F4F6"
+                                     BorderBrush="#343B52"
+                                     CaretBrush="#F59E0B"
+                                     Margin="0,0,0,8"
+                                     LostFocus="OnStepTitleEdited" />
+
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                <Button Content="应用文案" Style="{StaticResource ToolbarButton}" Padding="10,4" Click="OnStepTitleApplyClick" />
+                                <Button Content="删除此步" Style="{StaticResource ToolbarButton}" Padding="10,4" Margin="0" Click="OnDeleteStepClick" />
+                            </StackPanel>
+
+                            <TextBlock x:Name="SensitiveSummaryLabel"
+                                       Text="敏感脱敏区域: 0 处"
+                                       FontSize="11.5"
+                                       Foreground="#9CA3AF"
+                                       Margin="0,0,0,4" />
+                            <StackPanel x:Name="SensitiveToggleList" />
+                        </StackPanel>
+                    </Border>
+                </Grid>
+            </Border>
+
+            <!-- Center Stage: High-DPI Preview Canvas -->
+            <Border Grid.Column="1" Background="#0D0F15">
+                <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" Padding="24">
+                    <Grid HorizontalAlignment="Center" VerticalAlignment="Top">
+                        <Image x:Name="PreviewImage"
+                               Stretch="Uniform"
+                               MaxWidth="860"
+                               RenderOptions.BitmapScalingMode="HighQuality" />
+                        <TextBlock x:Name="EmptyStateText"
+                                   Text="点击「开始录制 (Alt+Shift+R)」或「加载 4 步示例胶片」生成智能特写 SOP 画报"
+                                   Foreground="#9CA3AF"
+                                   FontSize="14"
+                                   HorizontalAlignment="Center"
+                                   VerticalAlignment="Center"
+                                   Margin="0,160,0,0"
+                                   Visibility="Collapsed" />
+                    </Grid>
+                </ScrollViewer>
+            </Border>
+        </Grid>
+
+        <!-- Status Footer -->
+        <Border Grid.Row="2" Background="#161922" BorderBrush="#2A3042" BorderThickness="0,1,0,0" Padding="14,6">
+            <DockPanel>
+                <TextBlock x:Name="StatusFooterText"
+                           Text="就绪 · 按 Alt+Shift+R 随时启停全局录制"
+                           Foreground="#9CA3AF"
+                           FontSize="11.5"
+                           DockPanel.Dock="Left" />
+                <TextBlock Text="GDI+ @2x · Zoom_max 1.6x · 100% 本地隐私脱敏"
+                           Foreground="#6B7280"
+                           FontSize="11.5"
+                           DockPanel.Dock="Right"
+                           HorizontalAlignment="Right" />
+            </DockPanel>
+        </Border>
+    </Grid>
+</Window>
