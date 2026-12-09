@@ -76,8 +76,18 @@ EOF
 echo "==> Validating Info.plist..."
 plutil -lint "$CONTENTS_DIR/Info.plist"
 
-echo "==> Ad-hoc code signing ${APP_BUNDLE}..."
-codesign --force --deep --sign - "$APP_BUNDLE"
+SIGN_ID="${SIGN_IDENTITY:-}"
+if [[ -z "$SIGN_ID" ]]; then
+  AVAILABLE_CERTS="$(security find-identity -v -p codesigning 2>/dev/null || true)"
+  if echo "$AVAILABLE_CERTS" | grep -qE "Developer ID Application|Apple Development"; then
+    echo "NOTE: Local signing certificate(s) detected via 'security find-identity -v -p codesigning'."
+    echo "      Using ad-hoc signing by default; set SIGN_IDENTITY=\"<cert name>\" to sign with a local certificate for stable TCC permissions."
+  fi
+  SIGN_ID="-"
+fi
+
+echo "==> Code signing ${APP_BUNDLE} (identity: ${SIGN_ID})..."
+codesign --force --deep --sign "$SIGN_ID" "$APP_BUNDLE"
 
 echo "==> Verifying code signature & architecture..."
 codesign --verify --deep --strict --verbose=2 "$APP_BUNDLE"

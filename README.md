@@ -35,10 +35,12 @@ swift build -c release
 open dist/SopFilm.app
 ```
 
-## 首次使用权限说明
+## 首次使用权限与签名说明
 
 1. **体验模式（免权限）**：打开 `SopFilm.app` 后，直接点击工具栏「载入示例胶片」，即可在 0.2 秒内体验 4 套主题、智能构图、小地图避让、毛玻璃脱敏开关与一键复制/导出。
-2. **实时录制权限**：首次按 `⌥⇧R` 开始录屏时，请在「系统设置 → 隐私与安全性」中分别授权：
+2. **Gatekeeper 首次打开提示**：默认打包使用 ad-hoc 签名；若系统拦截未公证应用，可在 Finder 中右键 `SopFilm.app` →「打开」，或在终端执行 `xattr -dr com.apple.quarantine dist/SopFilm.app` 后启动。如需跨版本保留 TCC 授权，可在打包时传入本机证书：`SIGN_IDENTITY="Apple Development: ..." ./scripts/build-app.sh`。
+3. **实时录制 TCC 权限**：首次按 `⌥⇧R` 开始录屏时，请在「系统设置 → 隐私与安全性」中分别授权：
    - **屏幕录制（Screen Recording）**：用于 `ScreenCaptureKit` 捕获高清操作画面；
    - **辅助功能（Accessibility）**：用于只读监听鼠标点击并读取目标控件边界与语义文案。
-   工作台顶部会在权限缺失时提供一键跳转系统设置按钮，授权后点击「刷新状态」即可开始录制。
+   工作台顶部会在权限缺失时提供一键跳转系统设置按钮；使用 ad-hoc 签名重新编译后若系统 TCC 缓存失效，关闭再重新勾选一次对应开关即可。
+4. **隐私与安全**：原始截屏仅驻留内存并在新会话开始时回收，不永久落盘；可选 AI 润色的 API Key 存入 macOS 钥匙串（Keychain），且接口地址仅允许 `https://` 或本机回环地址。

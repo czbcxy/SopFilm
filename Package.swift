@@ -42,7 +42,8 @@ let package = Package(
             dependencies: [
                 "FramingCore",
                 "CaptureEngine",
-                "FilmRenderer"
+                "FilmRenderer",
+                "SopFilmApp"
             ],
             path: "Tests/SopFilmTests"
         )

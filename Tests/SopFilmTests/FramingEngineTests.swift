@@ -277,4 +277,98 @@ final class FramingEngineTests: XCTestCase {
         XCTAssertEqual(fallbackPt.width, 112.0, accuracy: 2.0)
         XCTAssertEqual(fallbackPt.height, 112.0, accuracy: 2.0)
     }
+
+    func testSobelFallbackDetectsClosedButtonAtRetina2xScaleFactor() {
+        let logicalSize = CGSize(width: 600, height: 400)
+        let retinaScale: CGFloat = 2.0
+        let pxSize = CGSize(width: logicalSize.width * retinaScale, height: logicalSize.height * retinaScale)
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+
+        let ctx = CGContext(
+            data: nil,
+            width: Int(pxSize.width),
+            height: Int(pxSize.height),
+            bitsPerComponent: 8,
+            bytesPerRow: Int(pxSize.width) * 4,
+            space: colorSpace,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        )!
+        ctx.translateBy(x: 0, y: pxSize.height)
+        ctx.scaleBy(x: retinaScale, y: -retinaScale)
+        ctx.setFillColor(CGColor(red: 0.96, green: 0.96, blue: 0.96, alpha: 1))
+        ctx.fill(CGRect(origin: .zero, size: logicalSize))
+
+        let buttonRectPt = CGRect(x: 230, y: 170, width: 140, height: 44)
+        ctx.setFillColor(CGColor(red: 0.14, green: 0.42, blue: 0.90, alpha: 1))
+        ctx.fill(buttonRectPt)
+        ctx.setStrokeColor(CGColor(red: 0.05, green: 0.10, blue: 0.25, alpha: 1))
+        ctx.setLineWidth(2)
+        ctx.stroke(buttonRectPt)
+
+        let retinaImg = ctx.makeImage()!
+        let clickNorm = CGPoint(x: buttonRectPt.midX / logicalSize.width, y: buttonRectPt.midY / logicalSize.height)
+
+        let detected = SobelFallbackDetector.detectTargetRect(
+            in: retinaImg,
+            pointerNorm: clickNorm,
+            frameSizePx: pxSize,
+            scaleFactor: retinaScale
+        )
+        XCTAssertEqual(detected.source, .cvFallback)
+        let detectedPt = CoordinateNormalizer.denormalizeRectToLogical(
+            detected.rect,
+            frameSizePx: pxSize,
+            scaleFactor: retinaScale
+        )
+        XCTAssertTrue(detectedPt.contains(CGPoint(x: buttonRectPt.midX, y: buttonRectPt.midY)))
+        XCTAssertEqual(detectedPt.width, buttonRectPt.width, accuracy: 8.0)
+        XCTAssertEqual(detectedPt.height, buttonRectPt.height, accuracy: 8.0)
+    }
+
+    func testGestureConsolidatorEdgeCasesRightClickNoCollapseAndOutOfOrder() {
+        let win = CGRect(x: 100, y: 60, width: 1000, height: 700)
+        let target = CGRect(x: 400, y: 300, width: 120, height: 34)
+
+        // 1. Right-clicks within <250ms & <6pt must NEVER merge into doubleClick.
+        let r1 = makeEvent(windowPt: win, targetPt: target, pointerPt: CGPoint(x: 450, y: 315), gesture: .rightClick, timestampMs: 1000)
+        let r2 = makeEvent(windowPt: win, targetPt: target, pointerPt: CGPoint(x: 451, y: 315), gesture: .rightClick, timestampMs: 1120)
+        let rightResult = GestureConsolidator.consolidate(steps: [r1, r2])
+        XCTAssertEqual(rightResult.count, 2)
+        XCTAssertEqual(rightResult[0].gesture, .rightClick)
+        XCTAssertEqual(rightResult[1].gesture, .rightClick)
+
+        // 2. `collapseActivationNoise = false` preserves the activating click and flags `isActivationNoise = true`.
+        let emptyClick = makeEvent(
+            windowPt: win,
+            targetPt: CGRect(x: 200, y: 200, width: 112, height: 112),
+            pointerPt: CGPoint(x: 256, y: 256),
+            timestampMs: 2000,
+            source: .pointFallback,
+            role: "",
+            label: ""
+        )
+        let realClick = makeEvent(
+            windowPt: win,
+            targetPt: target,
+            pointerPt: CGPoint(x: 450, y: 315),
+            timestampMs: 2300,
+            source: .ax,
+            role: "AXButton",
+            label: "保存"
+        )
+        let preserved = GestureConsolidator.consolidate(steps: [emptyClick, realClick], collapseActivationNoise: false)
+        XCTAssertEqual(preserved.count, 2)
+        XCTAssertTrue(preserved[0].isActivationNoise)
+        XCTAssertFalse(preserved[1].isActivationNoise)
+
+        // 3. Out-of-order input array sorts chronologically and merges double-click cleanly.
+        let c1 = makeEvent(windowPt: win, targetPt: target, pointerPt: CGPoint(x: 450, y: 315), timestampMs: 3000, label: "条目")
+        let c2 = makeEvent(windowPt: win, targetPt: target, pointerPt: CGPoint(x: 452, y: 316), timestampMs: 3150, label: "条目")
+        let c3 = makeEvent(windowPt: win, targetPt: target, pointerPt: CGPoint(x: 600, y: 400), timestampMs: 4000, label: "下一步")
+        let ordered = GestureConsolidator.consolidate(steps: [c3, c2, c1])
+        XCTAssertEqual(ordered.count, 2)
+        XCTAssertEqual(ordered[0].gesture, .doubleClick)
+        XCTAssertEqual(ordered[0].semantics.rawLabel, "条目")
+        XCTAssertEqual(ordered[1].semantics.rawLabel, "下一步")
+    }
 }
