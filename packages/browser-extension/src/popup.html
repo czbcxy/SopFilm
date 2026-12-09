@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>点哪生哪 · SOP 胶片</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 324px;
+    background: linear-gradient(155deg, #14161C, #1C1F28);
+    color: #F4F4F5;
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap {
+    padding: 16px;
+  }
+  .head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .brand img {
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+  }
+  .brand-title {
+    font-size: 14.5px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+  }
+  .brand-sub {
+    font-size: 11px;
+    color: #9CA3AF;
+    margin-top: 2px;
+  }
+  .status-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 9px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 600;
+    background: rgba(255, 255, 255, 0.07);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    color: #D1D5DB;
+    white-space: nowrap;
+  }
+  .status-pill.recording {
+    background: rgba(239, 68, 68, 0.16);
+    border-color: rgba(239, 68, 68, 0.42);
+    color: #FCA5A5;
+  }
+  .status-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #6B7280;
+  }
+  .status-pill.recording .status-dot {
+    background: #EF4444;
+    box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.25);
+  }
+  .actions {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+  }
+  button.btn {
+    appearance: none;
+    width: 100%;
+    border-radius: 10px;
+    padding: 11px 14px;
+    font-size: 13.5px;
+    font-weight: 700;
+    cursor: pointer;
+    border: 1px solid transparent;
+    transition: transform 0.12s ease, filter 0.12s ease, border-color 0.15s ease;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+  }
+  button.btn:hover:not(:disabled) {
+    transform: translateY(-1px);
+  }
+  button.btn:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+  button.btn-primary {
+    background: #F59E0B;
+    color: #111319;
+    box-shadow: 0 6px 20px rgba(245, 158, 11, 0.24);
+  }
+  button.btn-primary:hover:not(:disabled) {
+    filter: brightness(1.06);
+  }
+  button.btn-danger {
+    background: #EF4444;
+    color: #FFFFFF;
+    box-shadow: 0 6px 20px rgba(239, 68, 68, 0.26);
+  }
+  button.btn-secondary {
+    background: rgba(255, 255, 255, 0.06);
+    border-color: rgba(255, 255, 255, 0.14);
+    color: #E5E7EB;
+    font-weight: 600;
+  }
+  button.btn-secondary:hover:not(:disabled) {
+    border-color: rgba(245, 158, 11, 0.55);
+  }
+  .error-box {
+    display: none;
+    margin-top: 10px;
+    padding: 9px 11px;
+    border-radius: 8px;
+    background: rgba(239, 68, 68, 0.14);
+    border: 1px solid rgba(239, 68, 68, 0.35);
+    color: #FECACA;
+    font-size: 12px;
+    line-height: 1.45;
+  }
+  .error-box.show {
+    display: block;
+  }
+  .tips {
+    margin-top: 14px;
+    padding-top: 12px;
+    border-top: 1px solid rgba(255, 255, 255, 0.09);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11px;
+    color: #9CA3AF;
+  }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="head">
+      <div class="brand">
+        <img src="../icons/icon48.png" alt="SOP Film" />
+        <div>
+          <div class="brand-title">点哪生哪 · SOP 胶片</div>
+          <div class="brand-sub">网页 SaaS 智能教程出片</div>
+        </div>
+      </div>
+      <div id="statusPill" class="status-pill">
+        <span class="status-dot"></span>
+        <span id="statusText">待命</span>
+      </div>
+    </div>
+
+    <div class="actions">
+      <button id="primaryBtn" class="btn btn-primary" type="button">开始录制当前网页</button>
+      <button id="workbenchBtn" class="btn btn-secondary" type="button">打开工作台（含示例预览）</button>
+    </div>
+
+    <div id="errorBox" class="error-box" role="alert"></div>
+
+    <div class="tips">
+      <span>100% 本地处理</span>
+      <span>1.6x 智能特写 · 自动脱敏</span>
+    </div>
+  </div>
+  <script src="./popup.js"></script>
+</body>
+</html>

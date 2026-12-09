@@ -1,0 +1,35 @@
+{
+  "manifest_version": 3,
+  "name": "点哪生哪 · SOP 胶片",
+  "short_name": "SOP 胶片",
+  "version": "0.1.0",
+  "description": "面向网页 SaaS 与后台系统的「点哪生哪」教程胶片录制插件：自动智能特写构图、雷达小地图定位、敏感信息本地脱敏，一键复制 @2x 长图与单文件交互式 HTML。",
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "storage",
+    "unlimitedStorage"
+  ],
+  "host_permissions": [
+    "http://*/*",
+    "https://*/*"
+  ],
+  "background": {
+    "service_worker": "src/background.js",
+    "type": "module"
+  },
+  "action": {
+    "default_popup": "src/popup.html",
+    "default_title": "点哪生哪 · SOP 胶片",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  }
+}
