@@ -9,6 +9,7 @@ public struct WorkbenchView: View {
     @ObservedObject var viewModel: WorkbenchViewModel
 
     @State private var lastDragTranslation: CGSize = .zero
+    @State private var showReplaceWithDemoConfirm: Bool = false
 
     public init(viewModel: WorkbenchViewModel) {
         self.viewModel = viewModel
@@ -52,6 +53,16 @@ public struct WorkbenchView: View {
                 }
             )
         }
+        .confirmationDialog(
+            "载入示例胶片将替换当前已录制的 \(viewModel.steps.count) 步内容，确定继续？",
+            isPresented: $showReplaceWithDemoConfirm,
+            titleVisibility: .visible
+        ) {
+            Button("替换并载入示例", role: .destructive) {
+                viewModel.loadDemoSample()
+            }
+            Button("取消", role: .cancel) {}
+        }
         .onAppear {
             viewModel.refreshPermissions()
         }
@@ -79,8 +90,14 @@ public struct WorkbenchView: View {
             }
             .buttonStyle(.plain)
 
-            // Instant Demo Sample loader
-            Button(action: { viewModel.loadDemoSample() }) {
+            // Instant Demo Sample loader (prompts before replacing unsaved recorded steps)
+            Button(action: {
+                if !viewModel.steps.isEmpty && !viewModel.isDemoSession {
+                    showReplaceWithDemoConfirm = true
+                } else {
+                    viewModel.loadDemoSample()
+                }
+            }) {
                 Label("载入示例胶片", systemImage: "sparkles.rectangle.stack")
                     .font(.system(size: 12.5, weight: .medium))
             }
@@ -526,7 +543,7 @@ public struct WorkbenchView: View {
                     TextField("输入 SOP 指南标题", text: $viewModel.documentTitle)
                         .textFieldStyle(.roundedBorder)
                         .onChange(of: viewModel.documentTitle) { _, _ in
-                            viewModel.rerenderAll()
+                            viewModel.scheduleDocumentTitleRerender()
                         }
                 }
 
@@ -707,11 +724,18 @@ private struct AIPolishSettingsSheet: View {
             Divider()
 
             VStack(alignment: .leading, spacing: 8) {
-                Text("OpenAI 兼容接口（可选，留空即纯本地润色）")
+                Text("OpenAI 兼容接口（可选，留空即纯本地润色；API Key 存入 macOS 钥匙串）")
                     .font(.system(size: 12, weight: .semibold))
-                TextField("Endpoint URL", text: $draft.endpointURL)
+                TextField("Endpoint URL (仅支持 https:// 或本地回环)", text: $draft.endpointURL)
                     .textFieldStyle(.roundedBorder)
-                SecureField("API Key (可选)", text: $draft.apiKey)
+                if !draft.endpointURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    && !AIPolishConfig.isValidEndpointURL(draft.endpointURL)
+                {
+                    Text("安全校验：仅允许 https:// 接口地址（本地调试允许 http://localhost 或 http://127.0.0.1）。")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.red)
+                }
+                SecureField("API Key (可选，安全存入钥匙串)", text: $draft.apiKey)
                     .textFieldStyle(.roundedBorder)
                 TextField("Model (如 gpt-4o-mini)", text: $draft.model)
                     .textFieldStyle(.roundedBorder)
@@ -724,6 +748,10 @@ private struct AIPolishSettingsSheet: View {
                     onSave(draft)
                 }
                 .buttonStyle(.borderedProminent)
+                .disabled(
+                    !draft.apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        && !AIPolishConfig.isValidEndpointURL(draft.endpointURL)
+                )
             }
             .padding(.top, 8)
         }

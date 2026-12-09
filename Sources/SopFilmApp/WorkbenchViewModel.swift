@@ -15,6 +15,8 @@ public enum PreviewMode: String, CaseIterable, Identifiable {
 }
 
 /// Central view model driving both the Recording HUD and the 5-Second Film Workbench.
+/// All heavy CoreGraphics frame & long-strip rendering runs off the main thread with cancellation
+/// and debouncing so title typing and focus dragging stay completely smooth.
 @MainActor
 public final class WorkbenchViewModel: ObservableObject {
 
@@ -32,6 +34,8 @@ public final class WorkbenchViewModel: ObservableObject {
     @Published public var isPolishingCopy: Bool = false
     @Published public var showAIPolishSheet: Bool = false
     @Published public var aiPolishConfig: AIPolishConfig = AIPolishConfig.load()
+    @Published public private(set) var isRecording: Bool = false
+    @Published public private(set) var isDemoSession: Bool = false
 
     @Published public private(set) var renderedCardCache: [UUID: CGImage] = [:]
     @Published public private(set) var renderedLongStrip: CGImage?
@@ -44,6 +48,11 @@ public final class WorkbenchViewModel: ObservableObject {
     private var cancellables: Set<AnyCancellable> = []
     private var toastClearTask: Task<Void, Never>?
 
+    /// Background rendering task handles for cancellation & debouncing.
+    private var renderAllTask: Task<Void, Never>?
+    private var longStripRenderTask: Task<Void, Never>?
+    private var stepRenderTasks: [UUID: Task<Void, Never>] = [:]
+
     /// Callbacks wired by AppDelegate to show/hide the HUD and bring up the Workbench window.
     public var onShowHUD: (() -> Void)?
     public var onHideHUD: (() -> Void)?
@@ -51,6 +60,14 @@ public final class WorkbenchViewModel: ObservableObject {
 
     public init(captureCoordinator: CaptureSessionCoordinator = CaptureSessionCoordinator()) {
         self.captureCoordinator = captureCoordinator
+        self.isRecording = captureCoordinator.isRecording
+
+        captureCoordinator.$isRecording
+            .receive(on: RunLoop.main)
+            .sink { [weak self] recording in
+                self?.isRecording = recording
+            }
+            .store(in: &cancellables)
 
         captureCoordinator.$steps
             .receive(on: RunLoop.main)
@@ -62,17 +79,16 @@ public final class WorkbenchViewModel: ObservableObject {
                 if self.documentTitle.isEmpty, let appName = newSteps.first?.windowContext.appName, !appName.isEmpty {
                     self.documentTitle = "\(appName) 操作指南"
                 }
-                self.rerenderAll()
+                // Avoid heavy long-strip stitching while actively recording; render once recording stops.
+                if !self.captureCoordinator.isRecording {
+                    self.rerenderAll()
+                }
             }
             .store(in: &cancellables)
     }
 
     public var steps: [SOPStepEvent] {
         captureCoordinator.steps
-    }
-
-    public var isRecording: Bool {
-        captureCoordinator.isRecording
     }
 
     public var renderOptions: FilmRenderOptions {
@@ -127,6 +143,8 @@ public final class WorkbenchViewModel: ObservableObject {
         refreshPermissions()
         let started = await captureCoordinator.startRecording()
         if started {
+            isDemoSession = false
+            documentTitle = ""
             onShowHUD?()
             showToast("录制已开始 · 每次点击自动抓帧，按 ⌥⇧R 结束出片")
         } else {
@@ -138,24 +156,29 @@ public final class WorkbenchViewModel: ObservableObject {
     }
 
     public func stopRecordingAndOpenWorkbench() {
-        let captured = captureCoordinator.stopRecording()
         onHideHUD?()
-        if captured.isEmpty {
-            showToast("未捕获到操作步骤，已打开工作台（可点击「载入示例胶片」体验）")
-        } else {
-            selectedStepID = captured.first?.stepId
-            rerenderAll()
-            showToast("已生成 \(captured.count) 步智能特写胶片！")
-            if aiPolishConfig.enabled {
-                Task { await runAIPolish() }
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let captured = await self.captureCoordinator.stopRecording()
+            if captured.isEmpty {
+                self.showToast("未捕获到操作步骤，已打开工作台（可点击「载入示例胶片」体验）")
+            } else {
+                self.isDemoSession = false
+                self.selectedStepID = captured.first?.stepId
+                self.rerenderAll()
+                self.showToast("已生成 \(captured.count) 步智能特写胶片！")
+                if self.aiPolishConfig.enabled {
+                    await self.runAIPolish()
+                }
             }
+            self.onOpenWorkbench?()
         }
-        onOpenWorkbench?()
     }
 
     public func loadDemoSample() {
         onHideHUD?()
         captureCoordinator.loadDemoSample()
+        isDemoSession = true
         documentTitle = "CloudSail Studio 工作流发布指南"
         selectedStepID = captureCoordinator.steps.first?.stepId
         rerenderAll()
@@ -167,7 +190,11 @@ public final class WorkbenchViewModel: ObservableObject {
     public func updateTitle(for stepID: UUID, title: String) {
         guard let idx = captureCoordinator.steps.firstIndex(where: { $0.stepId == stepID }) else { return }
         captureCoordinator.steps[idx].customTitle = title
-        rerenderStep(at: idx)
+        rerenderStepAsync(at: idx, longStripDebounceMs: 180)
+    }
+
+    public func scheduleDocumentTitleRerender() {
+        scheduleLongStripRender(debounceMs: 180)
     }
 
     public func toggleSensitiveRegion(stepID: UUID, regionID: UUID) {
@@ -175,7 +202,7 @@ public final class WorkbenchViewModel: ObservableObject {
               let rIdx = captureCoordinator.steps[sIdx].sensitiveRectsNorm.firstIndex(where: { $0.id == regionID })
         else { return }
         captureCoordinator.steps[sIdx].sensitiveRectsNorm[rIdx].enabled.toggle()
-        rerenderStep(at: sIdx)
+        rerenderStepAsync(at: sIdx, longStripDebounceMs: 120)
     }
 
     public func deleteStep(_ stepID: UUID) {
@@ -185,6 +212,8 @@ public final class WorkbenchViewModel: ObservableObject {
         let reindexed = GestureConsolidator.reindex(list)
         captureCoordinator.steps = reindexed
         renderedCardCache.removeValue(forKey: stepID)
+        stepRenderTasks[stepID]?.cancel()
+        stepRenderTasks.removeValue(forKey: stepID)
         if selectedStepID == stepID {
             selectedStepID = reindexed.indices.contains(idx) ? reindexed[idx].stepId : reindexed.last?.stepId
         }
@@ -196,27 +225,19 @@ public final class WorkbenchViewModel: ObservableObject {
     public func nudgeFocus(for stepID: UUID, deltaViewportNorm: CGSize) {
         guard let idx = captureCoordinator.steps.firstIndex(where: { $0.stepId == stepID }) else { return }
         let step = captureCoordinator.steps[idx]
-        let framing = FramingEngine.computeFraming(for: step, aspectRatio: selectedAspectRatio)
-
-        let baseFocus: CGPoint
-        if let existing = step.customFocusNorm {
-            baseFocus = existing
-        } else {
-            let cropCenterNorm = CGPoint(x: framing.cropRectNorm.midX, y: framing.cropRectNorm.midY)
-            baseFocus = cropCenterNorm
-        }
-
-        // Dragging content right means shifting focus window left (natural pan feel).
-        let newX = min(max(baseFocus.x - deltaViewportNorm.width * framing.cropRectNorm.width, 0.0), 1.0)
-        let newY = min(max(baseFocus.y - deltaViewportNorm.height * framing.cropRectNorm.height, 0.0), 1.0)
-        captureCoordinator.steps[idx].customFocusNorm = CGPoint(x: newX, y: newY)
-        rerenderStep(at: idx)
+        let newFocus = FramingEngine.nudgedFocusNorm(
+            for: step,
+            aspectRatio: selectedAspectRatio,
+            deltaViewportNorm: deltaViewportNorm
+        )
+        captureCoordinator.steps[idx].customFocusNorm = newFocus
+        rerenderStepAsync(at: idx, longStripDebounceMs: 200)
     }
 
     public func resetFocus(for stepID: UUID) {
         guard let idx = captureCoordinator.steps.firstIndex(where: { $0.stepId == stepID }) else { return }
         captureCoordinator.steps[idx].customFocusNorm = nil
-        rerenderStep(at: idx)
+        rerenderStepAsync(at: idx, longStripDebounceMs: 120)
         showToast("已恢复智能自动构图焦点")
     }
 
@@ -252,18 +273,26 @@ public final class WorkbenchViewModel: ObservableObject {
             showToast("请先录制或载入示例胶片")
             return
         }
-        guard let pngData = stripExporter.exportLongStripPNGData(
-            steps: steps,
-            documentTitle: documentTitle,
-            options: renderOptions
-        ) else {
-            showToast("生成长图失败")
-            return
-        }
-        if FilmLongStripExporter.copyPNGToPasteboard(pngData) {
-            showToast("已复制 @2x 高清长图到剪贴板，直接 ⌘V 粘贴到飞书 / Notion / 微信！")
-        } else {
-            showToast("写入剪贴板失败")
+        let snapshotSteps = steps
+        let title = documentTitle
+        let opts = renderOptions
+        let exporter = stripExporter
+
+        Task { @MainActor [weak self] in
+            let pngData = await Task.detached(priority: .userInitiated) {
+                exporter.exportLongStripPNGData(steps: snapshotSteps, documentTitle: title, options: opts)
+            }.value
+
+            guard let self else { return }
+            guard let pngData else {
+                self.showToast("生成长图失败")
+                return
+            }
+            if FilmLongStripExporter.copyPNGToPasteboard(pngData) {
+                self.showToast("已复制 @2x 高清长图到剪贴板，直接 ⌘V 粘贴到飞书 / Notion / 微信！")
+            } else {
+                self.showToast("写入剪贴板失败")
+            }
         }
     }
 
@@ -278,19 +307,26 @@ public final class WorkbenchViewModel: ObservableObject {
         panel.title = "导出 SOP 胶片高清长图 (@2x PNG)"
 
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        guard let pngData = stripExporter.exportLongStripPNGData(
-            steps: steps,
-            documentTitle: documentTitle,
-            options: renderOptions
-        ) else {
-            showToast("导出 PNG 失败")
-            return
-        }
-        do {
-            try pngData.write(to: url, options: .atomic)
-            showToast("已导出高清长图：\(url.lastPathComponent)")
-        } catch {
-            showToast("保存失败：\(error.localizedDescription)")
+        let snapshotSteps = steps
+        let title = documentTitle
+        let opts = renderOptions
+        let exporter = stripExporter
+
+        Task { @MainActor [weak self] in
+            let pngData = await Task.detached(priority: .userInitiated) {
+                exporter.exportLongStripPNGData(steps: snapshotSteps, documentTitle: title, options: opts)
+            }.value
+            guard let self else { return }
+            guard let pngData else {
+                self.showToast("导出 PNG 失败")
+                return
+            }
+            do {
+                try pngData.write(to: url, options: .atomic)
+                self.showToast("已导出高清长图：\(url.lastPathComponent)")
+            } catch {
+                self.showToast("保存失败：\(error.localizedDescription)")
+            }
         }
     }
 
@@ -305,53 +341,119 @@ public final class WorkbenchViewModel: ObservableObject {
         panel.title = "导出单文件自包含交互式 HTML 胶片"
 
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        let html = htmlExporter.exportHTML(
-            steps: steps,
-            documentTitle: documentTitle,
-            options: renderOptions
-        )
-        do {
-            try Data(html.utf8).write(to: url, options: .atomic)
-            showToast("已导出单文件交互胶片：\(url.lastPathComponent)")
-        } catch {
-            showToast("保存失败：\(error.localizedDescription)")
-        }
-    }
-
-    // MARK: - Rendering Cache
-
-    public func rerenderAll() {
-        let currentSteps = steps
+        let snapshotSteps = steps
+        let title = documentTitle
         let opts = renderOptions
-        let total = currentSteps.count
+        let exporter = htmlExporter
 
-        var cache: [UUID: CGImage] = [:]
-        for (idx, raw) in currentSteps.enumerated() {
-            var s = raw
-            s.index = idx + 1
-            if let img = frameRenderer.renderFrameCard(step: s, totalSteps: total, options: opts) {
-                cache[s.stepId] = img
+        Task { @MainActor [weak self] in
+            let html = await Task.detached(priority: .userInitiated) {
+                exporter.exportHTML(steps: snapshotSteps, documentTitle: title, options: opts)
+            }.value
+            guard let self else { return }
+            do {
+                try Data(html.utf8).write(to: url, options: .atomic)
+                self.showToast("已导出单文件交互胶片：\(url.lastPathComponent)")
+            } catch {
+                self.showToast("保存失败：\(error.localizedDescription)")
             }
         }
-        renderedCardCache = cache
-        renderedLongStrip = currentSteps.isEmpty
-            ? nil
-            : stripExporter.renderLongStrip(steps: currentSteps, documentTitle: documentTitle, options: opts)
     }
 
-    private func rerenderStep(at index: Int) {
-        guard steps.indices.contains(index) else { return }
-        var step = steps[index]
-        step.index = index + 1
-        let opts = renderOptions
-        if let img = frameRenderer.renderFrameCard(step: step, totalSteps: steps.count, options: opts) {
-            renderedCardCache[step.stepId] = img
+    // MARK: - Asynchronous Background Rendering Cache
+
+    public func rerenderAll() {
+        renderAllTask?.cancel()
+        longStripRenderTask?.cancel()
+        for task in stepRenderTasks.values {
+            task.cancel()
         }
-        renderedLongStrip = stripExporter.renderLongStrip(
-            steps: steps,
-            documentTitle: documentTitle,
-            options: opts
-        )
+        stepRenderTasks.removeAll()
+
+        let currentSteps = steps
+        guard !currentSteps.isEmpty else {
+            renderedCardCache = [:]
+            renderedLongStrip = nil
+            return
+        }
+
+        let opts = renderOptions
+        let title = documentTitle
+        let renderer = frameRenderer
+        let exporter = stripExporter
+
+        renderAllTask = Task { @MainActor [weak self] in
+            let result = await Task.detached(priority: .userInitiated) { () -> ([UUID: CGImage], CGImage?) in
+                var cache: [UUID: CGImage] = [:]
+                let total = currentSteps.count
+                for (idx, raw) in currentSteps.enumerated() {
+                    if Task.isCancelled { return ([:], nil) }
+                    var s = raw
+                    s.index = idx + 1
+                    if let img = renderer.renderFrameCard(step: s, totalSteps: total, options: opts) {
+                        cache[s.stepId] = img
+                    }
+                }
+                if Task.isCancelled { return ([:], nil) }
+                let strip = exporter.renderLongStrip(steps: currentSteps, documentTitle: title, options: opts)
+                return (cache, strip)
+            }.value
+
+            guard let self, !Task.isCancelled else { return }
+            self.renderedCardCache = result.0
+            self.renderedLongStrip = result.1
+        }
+    }
+
+    private func rerenderStepAsync(at index: Int, longStripDebounceMs: UInt64) {
+        guard steps.indices.contains(index) else { return }
+        var mutableStep = steps[index]
+        mutableStep.index = index + 1
+        let stepSnapshot = mutableStep
+        let stepID = stepSnapshot.stepId
+        let total = steps.count
+        let opts = renderOptions
+        let renderer = frameRenderer
+
+        stepRenderTasks[stepID]?.cancel()
+        stepRenderTasks[stepID] = Task { @MainActor [weak self] in
+            let cardImg = await Task.detached(priority: .userInitiated) {
+                renderer.renderFrameCard(step: stepSnapshot, totalSteps: total, options: opts)
+            }.value
+            guard let self, !Task.isCancelled else { return }
+            if let cardImg {
+                self.renderedCardCache[stepID] = cardImg
+            }
+            self.stepRenderTasks.removeValue(forKey: stepID)
+        }
+
+        scheduleLongStripRender(debounceMs: longStripDebounceMs)
+    }
+
+    private func scheduleLongStripRender(debounceMs: UInt64) {
+        longStripRenderTask?.cancel()
+        let currentSteps = steps
+        guard !currentSteps.isEmpty else {
+            renderedLongStrip = nil
+            return
+        }
+
+        let title = documentTitle
+        let opts = renderOptions
+        let exporter = stripExporter
+
+        longStripRenderTask = Task { @MainActor [weak self] in
+            if debounceMs > 0 {
+                try? await Task.sleep(nanoseconds: debounceMs * 1_000_000)
+            }
+            guard let self, !Task.isCancelled else { return }
+
+            let strip = await Task.detached(priority: .utility) {
+                exporter.renderLongStrip(steps: currentSteps, documentTitle: title, options: opts)
+            }.value
+            guard !Task.isCancelled else { return }
+            self.renderedLongStrip = strip
+        }
     }
 
     private func sanitizedFileBaseName() -> String {

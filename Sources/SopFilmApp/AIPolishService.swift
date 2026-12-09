@@ -1,11 +1,11 @@
 import Foundation
 import FramingCore
+import Security
 
-/// Optional prompt-free asynchronous copy polisher.
-/// Runs strictly on demand / asynchronously without ever blocking the 5-second film workflow.
-/// If an OpenAI-compatible endpoint + API key is configured, sends only structured step metadata
-/// (never raw screenshots unless explicitly extended); otherwise performs smart local editorial polish.
-public struct AIPolishConfig: Codable, Equatable, Sendable {
+/// Optional prompt-free asynchronous copy polisher configuration.
+/// Non-sensitive preferences (`enabled`, `endpointURL`, `model`) live in `UserDefaults`;
+/// `apiKey` is stored exclusively in macOS Keychain and NEVER serialized to `UserDefaults`.
+public struct AIPolishConfig: Equatable, Sendable {
     public var enabled: Bool
     public var endpointURL: String
     public var apiKey: String
@@ -23,21 +23,142 @@ public struct AIPolishConfig: Codable, Equatable, Sendable {
         self.model = model
     }
 
+    private struct StoredPreferences: Codable {
+        var enabled: Bool
+        var endpointURL: String
+        var model: String
+    }
+
     private static let defaultsKey = "com.sopfilm.aiPolishConfig"
+    private static let keychainService = "com.sopfilm.app.ai-polish"
+    private static let keychainAccount = "api-key"
+
+    /// Validates that an endpoint URL uses `https://`, or `http://` strictly for local loopback
+    /// (`localhost`, `127.0.0.1`, `::1`).
+    public static func validatedEndpointURL(_ raw: String) -> URL? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              let components = URLComponents(string: trimmed),
+              let scheme = components.scheme?.lowercased(),
+              let host = components.host?.lowercased(),
+              !host.isEmpty,
+              let url = components.url
+        else {
+            return nil
+        }
+
+        if scheme == "https" {
+            return url
+        }
+        if scheme == "http" && (host == "localhost" || host == "127.0.0.1" || host == "::1") {
+            return url
+        }
+        return nil
+    }
+
+    public static func isValidEndpointURL(_ raw: String) -> Bool {
+        validatedEndpointURL(raw) != nil
+    }
 
     public static func load() -> AIPolishConfig {
+        let keyFromKeychain = KeychainStorage.readPassword(
+            service: keychainService,
+            account: keychainAccount
+        ) ?? ""
+
         guard let data = UserDefaults.standard.data(forKey: defaultsKey),
-              let decoded = try? JSONDecoder().decode(AIPolishConfig.self, from: data)
+              let prefs = try? JSONDecoder().decode(StoredPreferences.self, from: data)
         else {
-            return AIPolishConfig()
+            return AIPolishConfig(apiKey: keyFromKeychain)
         }
-        return decoded
+
+        // Migrate away if a legacy build ever stored `apiKey` inside UserDefaults JSON.
+        if let rawDict = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           let legacyKey = rawDict["apiKey"] as? String
+        {
+            if !legacyKey.isEmpty && keyFromKeychain.isEmpty {
+                KeychainStorage.savePassword(legacyKey, service: keychainService, account: keychainAccount)
+            }
+            if let cleanData = try? JSONEncoder().encode(prefs) {
+                UserDefaults.standard.set(cleanData, forKey: defaultsKey)
+            }
+        }
+
+        let resolvedKey = KeychainStorage.readPassword(
+            service: keychainService,
+            account: keychainAccount
+        ) ?? keyFromKeychain
+
+        return AIPolishConfig(
+            enabled: prefs.enabled,
+            endpointURL: prefs.endpointURL,
+            apiKey: resolvedKey,
+            model: prefs.model
+        )
     }
 
     public func save() {
-        if let data = try? JSONEncoder().encode(self) {
+        let prefs = StoredPreferences(
+            enabled: enabled,
+            endpointURL: endpointURL.trimmingCharacters(in: .whitespacesAndNewlines),
+            model: model.trimmingCharacters(in: .whitespacesAndNewlines)
+        )
+        if let data = try? JSONEncoder().encode(prefs) {
             UserDefaults.standard.set(data, forKey: Self.defaultsKey)
         }
+
+        let trimmedKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmedKey.isEmpty {
+            KeychainStorage.deletePassword(service: Self.keychainService, account: Self.keychainAccount)
+        } else {
+            KeychainStorage.savePassword(trimmedKey, service: Self.keychainService, account: Self.keychainAccount)
+        }
+    }
+}
+
+private enum KeychainStorage {
+    static func savePassword(_ password: String, service: String, account: String) {
+        let data = Data(password.utf8)
+        let query: [CFString: Any] = [
+            kSecClass: kSecClassGenericPassword,
+            kSecAttrService: service,
+            kSecAttrAccount: account
+        ]
+        let attributes: [CFString: Any] = [
+            kSecValueData: data,
+            kSecAttrAccessible: kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        ]
+
+        let updateStatus = SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
+        if updateStatus == errSecItemNotFound {
+            var addQuery = query
+            addQuery[kSecValueData] = data
+            addQuery[kSecAttrAccessible] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+            _ = SecItemAdd(addQuery as CFDictionary, nil)
+        }
+    }
+
+    static func readPassword(service: String, account: String) -> String? {
+        let query: [CFString: Any] = [
+            kSecClass: kSecClassGenericPassword,
+            kSecAttrService: service,
+            kSecAttrAccount: account,
+            kSecReturnData: kCFBooleanTrue as Any,
+            kSecMatchLimit: kSecMatchLimitOne
+        ]
+        var result: AnyObject?
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        guard status == errSecSuccess, let data = result as? Data else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
+    static func deletePassword(service: String, account: String) {
+        let query: [CFString: Any] = [
+            kSecClass: kSecClassGenericPassword,
+            kSecAttrService: service,
+            kSecAttrAccount: account
+        ]
+        _ = SecItemDelete(query as CFDictionary)
     }
 }
 
@@ -54,7 +175,7 @@ public enum AIPolishService {
         let trimmedKey = config.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         if config.enabled,
            !trimmedKey.isEmpty,
-           let url = URL(string: config.endpointURL.trimmingCharacters(in: .whitespacesAndNewlines))
+           let url = AIPolishConfig.validatedEndpointURL(config.endpointURL)
         {
             if let remote = await polishViaRemoteAPI(steps: steps, url: url, apiKey: trimmedKey, model: config.model) {
                 return remote
@@ -94,7 +215,6 @@ public enum AIPolishService {
             }
         }
 
-        // Avoid duplicating icon if already polished
         if base.hasPrefix(icon) {
             return base
         }

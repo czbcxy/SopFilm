@@ -7,43 +7,68 @@ struct SopFilmApplication: App {
     @NSApplicationDelegateAdaptor(SopFilmAppDelegate.self) private var appDelegate
 
     var body: some Scene {
-        // Menu bar status item always available for 1-click recording & quick demo.
+        // Dedicated ObservedObject subviews ensure MenuBarExtra icon & title react immediately
+        // whenever recording state changes.
         MenuBarExtra {
-            Button(appDelegate.viewModel.isRecording ? "停止录制并出片 (⌥⇧R)" : "开始录制胶片 (⌥⇧R)") {
-                appDelegate.viewModel.toggleRecording()
-            }
-            .keyboardShortcut("r", modifiers: [.option, .shift])
-
-            Divider()
-
-            Button("打开 5 秒出片工作台") {
-                appDelegate.openWorkbenchWindow()
-            }
-
-            Button("载入示例胶片预览") {
-                appDelegate.viewModel.loadDemoSample()
-                appDelegate.openWorkbenchWindow()
-            }
-
-            Divider()
-
-            Button("检查录屏与辅助功能权限") {
-                appDelegate.viewModel.refreshPermissions()
-                appDelegate.openWorkbenchWindow()
-            }
-
-            Divider()
-
-            Button("退出 SopFilm") {
-                NSApplication.shared.terminate(nil)
-            }
-            .keyboardShortcut("q", modifiers: [.command])
-        } label: {
-            Label(
-                "SopFilm",
-                systemImage: appDelegate.viewModel.isRecording ? "record.circle.fill" : "film.stack"
+            MenuBarContentView(
+                viewModel: appDelegate.viewModel,
+                onOpenWorkbench: { appDelegate.openWorkbenchWindow() }
             )
+        } label: {
+            MenuBarLabelView(viewModel: appDelegate.viewModel)
         }
+    }
+}
+
+private struct MenuBarLabelView: View {
+    @ObservedObject var viewModel: WorkbenchViewModel
+
+    var body: some View {
+        Label(
+            "SopFilm",
+            systemImage: viewModel.isRecording ? "record.circle.fill" : "film.stack"
+        )
+    }
+}
+
+private struct MenuBarContentView: View {
+    @ObservedObject var viewModel: WorkbenchViewModel
+    let onOpenWorkbench: () -> Void
+
+    var body: some View {
+        Button(viewModel.isRecording ? "停止录制并出片 (⌥⇧R)" : "开始录制胶片 (⌥⇧R)") {
+            viewModel.toggleRecording()
+        }
+        .keyboardShortcut("r", modifiers: [.option, .shift])
+
+        Divider()
+
+        Button("打开 5 秒出片工作台") {
+            onOpenWorkbench()
+        }
+
+        Button("载入示例胶片预览") {
+            if viewModel.steps.isEmpty || viewModel.isDemoSession {
+                viewModel.loadDemoSample()
+            } else {
+                viewModel.showToast("当前已有 \(viewModel.steps.count) 步录制内容，如需替换请在工作台点击「载入示例胶片」确认")
+            }
+            onOpenWorkbench()
+        }
+
+        Divider()
+
+        Button("检查录屏与辅助功能权限") {
+            viewModel.refreshPermissions()
+            onOpenWorkbench()
+        }
+
+        Divider()
+
+        Button("退出 SopFilm") {
+            NSApplication.shared.terminate(nil)
+        }
+        .keyboardShortcut("q", modifiers: [.command])
     }
 }
 
@@ -82,7 +107,7 @@ final class SopFilmAppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         hotkeyManager?.unregister()
-        _ = viewModel.captureCoordinator.stopRecording()
+        viewModel.captureCoordinator.forceStopOnTerminate()
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {

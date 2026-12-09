@@ -103,7 +103,10 @@ public final class InteractiveHTMLExporter: @unchecked Sendable {
         encoder.outputFormatting = [.withoutEscapingSlashes]
         let jsonBytes = (try? encoder.encode(payloads)) ?? Data("[]".utf8)
         let jsonString = String(decoding: jsonBytes, as: UTF8.self)
-            .replacingOccurrences(of: "</script>", with: "<\\/script>")
+            .replacingOccurrences(of: "<", with: "\\u003c")
+            .replacingOccurrences(of: ">", with: "\\u003e")
+            .replacingOccurrences(of: "\u{2028}", with: "\\u2028")
+            .replacingOccurrences(of: "\u{2029}", with: "\\u2029")
 
         let escapedTitle = escapeHTML(resolvedTitle)
         let bgTop = palette.backgroundTop.cssHex
@@ -653,5 +656,6 @@ public final class InteractiveHTMLExporter: @unchecked Sendable {
             .replacingOccurrences(of: "<", with: "&lt;")
             .replacingOccurrences(of: ">", with: "&gt;")
             .replacingOccurrences(of: "\"", with: "&quot;")
+            .replacingOccurrences(of: "'", with: "&#39;")
     }
 }
