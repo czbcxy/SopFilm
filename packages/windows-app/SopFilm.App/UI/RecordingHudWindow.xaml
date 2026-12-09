@@ -1,0 +1,60 @@
+<Window x:Class="SopFilm.App.UI.RecordingHudWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="SopFilm 录制控制条"
+        Width="380"
+        Height="56"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        Topmost="True"
+        ShowInTaskbar="False"
+        ResizeMode="NoResize"
+        MouseLeftButtonDown="OnHudMouseLeftButtonDown">
+    <Border CornerRadius="24"
+            Background="#EA141720"
+            BorderBrush="#55F59E0B"
+            BorderThickness="1.2"
+            Padding="14,8">
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <Ellipse Grid.Column="0"
+                     Width="10"
+                     Height="10"
+                     Fill="#EF4444"
+                     VerticalAlignment="Center"
+                     Margin="0,0,10,0" />
+
+            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                <TextBlock x:Name="StatusLabel"
+                           Text="录制中 · 已捕获 0 步"
+                           Foreground="#F8FAFC"
+                           FontFamily="Microsoft YaHei UI"
+                           FontSize="12.5"
+                           FontWeight="SemiBold" />
+                <TextBlock Text="按 Alt+Shift+R 或点击右侧停止"
+                           Foreground="#94A3B8"
+                           FontFamily="Microsoft YaHei UI"
+                           FontSize="10.5" />
+            </StackPanel>
+
+            <Button Grid.Column="2"
+                    Content="停止并生成"
+                    Click="OnStopClick"
+                    Padding="12,5"
+                    VerticalAlignment="Center"
+                    Background="#F59E0B"
+                    Foreground="#11131A"
+                    BorderThickness="0"
+                    FontFamily="Microsoft YaHei UI"
+                    FontSize="12"
+                    FontWeight="Bold"
+                    Cursor="Hand" />
+        </Grid>
+    </Border>
+</Window>

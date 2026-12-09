@@ -1,0 +1,145 @@
+name: Release Multi-Platform Packages
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-macos:
+    name: Build macOS (arm64 .zip + .dmg)
+    runs-on: macos-15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Print Swift & Xcode toolchain
+        run: |
+          swift --version
+          xcodebuild -version
+
+      - name: Run Swift unit tests
+        run: swift test
+
+      - name: Build SopFilm.app bundle
+        run: ./scripts/build-app.sh
+
+      - name: Package SopFilm-macOS-arm64.zip and .dmg
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+
+          # Preserve macOS bundle structure, permissions, and code signature in zip
+          ditto -c -k --sequesterRsrc --keepParent dist/SopFilm.app dist/SopFilm-macOS-arm64.zip
+
+          # Build drag-to-Applications compressed DMG
+          DMG_STAGE="$(mktemp -d)"
+          trap 'rm -rf "$DMG_STAGE"' EXIT
+          cp -R dist/SopFilm.app "$DMG_STAGE/SopFilm.app"
+          ln -s /Applications "$DMG_STAGE/Applications"
+          hdiutil create \
+            -volname "SopFilm" \
+            -srcfolder "$DMG_STAGE" \
+            -ov \
+            -format UDZO \
+            dist/SopFilm-macOS-arm64.dmg
+
+          ls -lh dist/SopFilm-macOS-arm64.zip dist/SopFilm-macOS-arm64.dmg
+
+      - name: Upload macOS release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: sopfilm-macos-arm64
+          path: |
+            dist/SopFilm-macOS-arm64.zip
+            dist/SopFilm-macOS-arm64.dmg
+          if-no-files-found: error
+
+  build-windows:
+    name: Build Windows (x64 self-contained .zip)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Test, publish, and package Windows x64 app
+        shell: pwsh
+        run: pwsh -File ./scripts/build-windows.ps1
+
+      - name: Upload Windows release artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: sopfilm-windows-x64
+          path: dist/SopFilm-Windows-x64.zip
+          if-no-files-found: error
+
+  build-extension:
+    name: Build Chrome / Edge Extension (.zip)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Run browser extension unit tests
+        run: node --test packages/browser-extension/tests/*.test.mjs
+
+      - name: Build and verify extension archive
+        run: |
+          set -euo pipefail
+          ./scripts/build-extension.sh
+          cp dist/sop-film-chrome-extension.zip dist/SopFilm-Browser-Extension.zip
+          ls -lh dist/SopFilm-Browser-Extension.zip
+
+      - name: Upload browser extension artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: sopfilm-browser-extension
+          path: dist/SopFilm-Browser-Extension.zip
+          if-no-files-found: error
+
+  release:
+    name: Publish GitHub Release
+    needs: [build-macos, build-windows, build-extension]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all platform artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Generate SHA-256 checksums
+        working-directory: release-assets
+        run: |
+          set -euo pipefail
+          sha256sum SopFilm-macOS-arm64.zip SopFilm-macOS-arm64.dmg SopFilm-Windows-x64.zip SopFilm-Browser-Extension.zip > SHA256SUMS.txt
+          ls -lh
+          cat SHA256SUMS.txt
+
+      - name: Create GitHub Release with all platform packages
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          draft: false
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          files: |
+            release-assets/SopFilm-macOS-arm64.zip
+            release-assets/SopFilm-macOS-arm64.dmg
+            release-assets/SopFilm-Windows-x64.zip
+            release-assets/SopFilm-Browser-Extension.zip
+            release-assets/SHA256SUMS.txt
