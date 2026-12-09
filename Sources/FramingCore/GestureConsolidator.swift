@@ -152,6 +152,35 @@ public enum GestureConsolidator {
         return reindex(steps)
     }
 
+    /// Deterministically sorts raw captured steps by chronological `timestampMs` (preserving
+    /// original order on equal timestamps) and folds double-clicks & activation noise sequentially.
+    /// Guarantees consistent results even when async AX/Vision tasks finish out of order.
+    public static func consolidate(
+        steps rawSteps: [SOPStepEvent],
+        collapseActivationNoise: Bool = true
+    ) -> [SOPStepEvent] {
+        let sorted = rawSteps
+            .enumerated()
+            .sorted { lhs, rhs in
+                if lhs.element.timestampMs != rhs.element.timestampMs {
+                    return lhs.element.timestampMs < rhs.element.timestampMs
+                }
+                return lhs.offset < rhs.offset
+            }
+            .map(\.element)
+
+        var consolidated: [SOPStepEvent] = []
+        consolidated.reserveCapacity(sorted.count)
+        for step in sorted {
+            consolidated = appendAndConsolidate(
+                existing: consolidated,
+                incoming: step,
+                collapseActivationNoise: collapseActivationNoise
+            )
+        }
+        return consolidated
+    }
+
     /// Re-indexes steps to 1..N sequentially.
     public static func reindex(_ steps: [SOPStepEvent]) -> [SOPStepEvent] {
         steps.enumerated().map { offset, item in

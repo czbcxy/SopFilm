@@ -16,7 +16,6 @@ public final class ScreenStreamCapture: NSObject, @unchecked Sendable {
     private let lock = NSLock()
 
     private var activeStreams: [(displayID: CGDirectDisplayID, stream: SCStream, output: StreamOutputProxy)] = []
-    private var isRunning = false
 
     public init(ringBuffer: FrameRingBuffer) {
         self.ringBuffer = ringBuffer
@@ -24,6 +23,7 @@ public final class ScreenStreamCapture: NSObject, @unchecked Sendable {
     }
 
     /// Starts streaming all currently connected displays, excluding SopFilm's own windows.
+    /// Rolls back and stops any already-started streams if a subsequent display fails to start.
     public func start() async throws {
         stop()
         ringBuffer.clear()
@@ -42,52 +42,61 @@ public final class ScreenStreamCapture: NSObject, @unchecked Sendable {
 
         var started: [(CGDirectDisplayID, SCStream, StreamOutputProxy)] = []
 
-        for display in content.displays {
-            let displayID = display.displayID
-            let displayFramePt = CGDisplayBounds(displayID)
-            let scaleFactor = Self.backingScaleFactor(for: displayID, fallbackDisplayWidth: display.width)
+        do {
+            for display in content.displays {
+                let displayID = display.displayID
+                let displayFramePt = CGDisplayBounds(displayID)
+                let scaleFactor = Self.backingScaleFactor(for: displayID, fallbackDisplayWidth: display.width)
 
-            let filter = SCContentFilter(
-                display: display,
-                excludingApplications: excludedApps,
-                exceptingWindows: []
-            )
+                let filter = SCContentFilter(
+                    display: display,
+                    excludingApplications: excludedApps,
+                    exceptingWindows: []
+                )
 
-            let config = SCStreamConfiguration()
-            config.width = max(Int((displayFramePt.width * scaleFactor).rounded()), 1)
-            config.height = max(Int((displayFramePt.height * scaleFactor).rounded()), 1)
-            config.minimumFrameInterval = CMTime(value: 1, timescale: 18) // ~18fps
-            config.queueDepth = 4
-            config.showsCursor = false
-            config.capturesAudio = false
-            config.pixelFormat = kCVPixelFormatType_32BGRA
+                let config = SCStreamConfiguration()
+                config.width = max(Int((displayFramePt.width * scaleFactor).rounded()), 1)
+                config.height = max(Int((displayFramePt.height * scaleFactor).rounded()), 1)
+                config.minimumFrameInterval = CMTime(value: 1, timescale: 18) // ~18fps
+                config.queueDepth = 4
+                config.showsCursor = false
+                config.capturesAudio = false
+                config.pixelFormat = kCVPixelFormatType_32BGRA
 
-            let proxy = StreamOutputProxy(
-                displayID: displayID,
-                displayFramePt: displayFramePt,
-                scaleFactor: scaleFactor,
-                ciContext: ciContext,
-                ringBuffer: ringBuffer
-            )
+                let proxy = StreamOutputProxy(
+                    displayID: displayID,
+                    displayFramePt: displayFramePt,
+                    scaleFactor: scaleFactor,
+                    ciContext: ciContext,
+                    ringBuffer: ringBuffer
+                )
 
-            let stream = SCStream(filter: filter, configuration: config, delegate: nil)
-            try stream.addStreamOutput(proxy, type: .screen, sampleHandlerQueue: sampleQueue)
-            try await stream.startCapture()
-            started.append((displayID, stream, proxy))
+                let stream = SCStream(filter: filter, configuration: config, delegate: nil)
+                try stream.addStreamOutput(proxy, type: .screen, sampleHandlerQueue: sampleQueue)
+                try await stream.startCapture()
+                started.append((displayID, stream, proxy))
+            }
+        } catch {
+            // Roll back all previously started streams to prevent capture leaks on partial failure.
+            for (_, stream, _) in started {
+                try? await stream.stopCapture()
+            }
+            started.removeAll()
+            ringBuffer.clear()
+            throw error
         }
 
         lock.withLock {
             activeStreams = started
-            isRunning = true
         }
     }
 
     public func stop() {
-        lock.lock()
-        let streams = activeStreams
-        activeStreams.removeAll()
-        isRunning = false
-        lock.unlock()
+        let streams = lock.withLock { () -> [(CGDirectDisplayID, SCStream, StreamOutputProxy)] in
+            let current = activeStreams
+            activeStreams.removeAll()
+            return current
+        }
 
         for (_, stream, _) in streams {
             stream.stopCapture { _ in }
@@ -149,7 +158,6 @@ private final class StreamOutputProxy: NSObject, SCStreamOutput, @unchecked Send
             return
         }
 
-        // Ignore blank / status-only frames.
         if let attachments = CMSampleBufferGetSampleAttachmentsArray(sampleBuffer, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]],
            let statusRaw = attachments.first?[.status] as? Int,
            let status = SCFrameStatus(rawValue: statusRaw),

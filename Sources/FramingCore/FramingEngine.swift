@@ -353,6 +353,31 @@ public enum FramingEngine {
         )
     }
 
+    /// Computes a new clamped manual focus point in `[0, 1]` `framePre` coordinates after
+    /// dragging the preview viewport by `deltaViewportNorm` (natural pan: dragging right shifts
+    /// the focus window left).
+    public static func nudgedFocusNorm(
+        for step: SOPStepEvent,
+        aspectRatio: FilmAspectRatio,
+        deltaViewportNorm: CGSize
+    ) -> CGPoint {
+        let framing = computeFraming(for: step, aspectRatio: aspectRatio)
+        let baseFocus: CGPoint
+        if let existing = step.customFocusNorm {
+            baseFocus = existing
+        } else {
+            // Align with default anchor viewport position (0.50, 0.48) so the first drag step has zero jump.
+            baseFocus = CGPoint(
+                x: framing.cropRectNorm.minX + framing.cropRectNorm.width * 0.50,
+                y: framing.cropRectNorm.minY + framing.cropRectNorm.height * 0.48
+            )
+        }
+
+        let newX = min(max(baseFocus.x - deltaViewportNorm.width * framing.cropRectNorm.width, 0.0), 1.0)
+        let newY = min(max(baseFocus.y - deltaViewportNorm.height * framing.cropRectNorm.height, 0.0), 1.0)
+        return CGPoint(x: newX, y: newY)
+    }
+
     // MARK: - Clamping & Clearance
 
     private static func clampRect(_ rect: CGRect, inside container: CGRect) -> CGRect {

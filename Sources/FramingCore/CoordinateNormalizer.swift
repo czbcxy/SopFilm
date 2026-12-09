@@ -138,20 +138,6 @@ public enum CoordinateNormalizer {
         )
     }
 
-    /// Converts an AppKit bottom-left screen rectangle (where primary display bottom-left is `(0, 0)`)
-    /// into Quartz top-left global display coordinates (where primary display top-left is `(0, 0)`).
-    public static func appKitRectToQuartz(
-        _ appKitRect: CGRect,
-        primaryDisplayHeightPt: CGFloat
-    ) -> CGRect {
-        CGRect(
-            x: appKitRect.minX,
-            y: primaryDisplayHeightPt - appKitRect.maxY,
-            width: appKitRect.width,
-            height: appKitRect.height
-        )
-    }
-
     /// Converts a normalized `[0, 1]` point back to global Quartz coordinates on a given display.
     public static func denormalizePointToGlobalQuartz(
         _ normPoint: CGPoint,

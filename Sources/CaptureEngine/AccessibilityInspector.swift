@@ -82,6 +82,69 @@ public final class AccessibilityInspector: @unchecked Sendable {
 
     public init() {}
 
+    /// Lightweight representation of an on-screen window entry ordered front-to-back by Z-order.
+    public struct WindowLayerEntry: Equatable, Sendable {
+        public let ownerPID: pid_t
+        public let layer: Int
+        public let alpha: Double
+        public let boundsPt: CGRect
+
+        public init(ownerPID: pid_t, layer: Int = 0, alpha: Double = 1.0, boundsPt: CGRect) {
+            self.ownerPID = ownerPID
+            self.layer = layer
+            self.alpha = alpha
+            self.boundsPt = boundsPt
+        }
+    }
+
+    /// Deterministic Z-order check: returns `true` when the topmost visible window containing
+    /// `globalPointPt` belongs to `ownPID` (e.g., SopFilm's floating HUD or Workbench window).
+    /// Prevents clicks on SopFilm's own UI from creating ghost steps on underlying applications.
+    public static func isPointInsideOwnWindow(
+        _ globalPointPt: CGPoint,
+        windows: [WindowLayerEntry],
+        ownPID: pid_t
+    ) -> Bool {
+        for win in windows {
+            if win.alpha <= 0.05 { continue }
+            if win.boundsPt.width < 16 || win.boundsPt.height < 16 { continue }
+            if win.layer < 0 { continue }
+
+            if win.boundsPt.contains(globalPointPt) {
+                return win.ownerPID == ownPID
+            }
+        }
+        return false
+    }
+
+    /// Live macOS check querying `CGWindowListCopyWindowInfo` in front-to-back Z-order to
+    /// determine whether `globalPointPt` hits a visible window owned by the current SopFilm process.
+    public static func isPointInsideOwnWindow(
+        _ globalPointPt: CGPoint,
+        ownPID: pid_t = ProcessInfo.processInfo.processIdentifier
+    ) -> Bool {
+        let options: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
+        guard let windowInfoList = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]] else {
+            return false
+        }
+
+        var entries: [WindowLayerEntry] = []
+        entries.reserveCapacity(windowInfoList.count)
+        for info in windowInfoList {
+            guard let pidNum = info[kCGWindowOwnerPID as String] as? Int32,
+                  let boundsDict = info[kCGWindowBounds as String] as? [String: Any],
+                  let bounds = CGRect(dictionaryRepresentation: boundsDict as CFDictionary)
+            else {
+                continue
+            }
+            let layer = info[kCGWindowLayer as String] as? Int ?? 0
+            let alpha = info[kCGWindowAlpha as String] as? Double ?? 1.0
+            entries.append(WindowLayerEntry(ownerPID: pidNum, layer: layer, alpha: alpha, boundsPt: bounds))
+        }
+
+        return isPointInsideOwnWindow(globalPointPt, windows: entries, ownPID: ownPID)
+    }
+
     /// Performs 3-tier hit-testing asynchronously on the dedicated serial AX queue.
     public func inspect(
         globalPointPt: CGPoint,
