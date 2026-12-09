@@ -34,6 +34,13 @@ mkdir -p "$MACOS_DIR" "$RESOURCES_DIR"
 cp "$BIN_PATH" "$MACOS_DIR/$APP_NAME"
 chmod +x "$MACOS_DIR/$APP_NAME"
 
+ICON_SOURCE="$ROOT_DIR/Resources/AppIcon.icns"
+if [[ ! -f "$ICON_SOURCE" ]]; then
+  echo "==> AppIcon.icns not found at $ICON_SOURCE; generating..."
+  "$ROOT_DIR/scripts/generate-icon.sh" "$ICON_SOURCE"
+fi
+cp "$ICON_SOURCE" "$RESOURCES_DIR/AppIcon.icns"
+
 cat > "$CONTENTS_DIR/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -45,6 +52,10 @@ cat > "$CONTENTS_DIR/Info.plist" <<EOF
     <string>点哪生哪 SOP 胶片</string>
     <key>CFBundleExecutable</key>
     <string>${APP_NAME}</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
+    <key>CFBundleIconName</key>
+    <string>AppIcon</string>
     <key>CFBundleIdentifier</key>
     <string>${BUNDLE_ID}</string>
     <key>CFBundleInfoDictionaryVersion</key>

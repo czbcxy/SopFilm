@@ -31,7 +31,7 @@ public struct WorkbenchView: View {
                 mainWorkbenchSplit
             }
         }
-        .frame(minWidth: 1080, minHeight: 700)
+        .frame(minWidth: 720, minHeight: 580)
         .background(Color(nsColor: .windowBackgroundColor))
         .overlay(alignment: .bottom) {
             if let toast = viewModel.statusToast {
@@ -68,10 +68,45 @@ public struct WorkbenchView: View {
         }
     }
 
-    // MARK: - Top Minimalist Action Bar
+    // MARK: - Top Two-Row Adaptive Action Bar
 
     private var topActionBar: some View {
-        HStack(spacing: 12) {
+        VStack(spacing: 0) {
+            primaryWorkflowBar
+                .padding(.horizontal, 14)
+                .padding(.vertical, 9)
+
+            Divider()
+                .opacity(0.65)
+
+            filmStyleAndPreviewBar
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .background(Color(nsColor: .controlBackgroundColor).opacity(0.45))
+        }
+    }
+
+    /// Row 1: Primary workflow controls (Record / Demo on left; Copy / Export / AI Polish on right).
+    private var primaryWorkflowBar: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) {
+                primaryWorkflowLeftControls
+                Spacer(minLength: 10)
+                primaryWorkflowRightControls
+            }
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    primaryWorkflowLeftControls
+                    Divider().frame(height: 20)
+                    primaryWorkflowRightControls
+                }
+            }
+        }
+    }
+
+    private var primaryWorkflowLeftControls: some View {
+        HStack(spacing: 8) {
             // Record / Stop primary button
             Button(action: { viewModel.toggleRecording() }) {
                 HStack(spacing: 6) {
@@ -80,7 +115,7 @@ public struct WorkbenchView: View {
                     Text(viewModel.isRecording ? "停止录制 (⌥⇧R)" : "开始录制 (⌥⇧R)")
                         .fontWeight(.semibold)
                 }
-                .padding(.horizontal, 12)
+                .padding(.horizontal, 11)
                 .padding(.vertical, 6)
                 .background(
                     viewModel.isRecording ? Color.red : Color.primary.opacity(0.08),
@@ -89,6 +124,7 @@ public struct WorkbenchView: View {
                 .foregroundStyle(viewModel.isRecording ? .white : .primary)
             }
             .buttonStyle(.plain)
+            .fixedSize(horizontal: true, vertical: false)
 
             // Instant Demo Sample loader (prompts before replacing unsaved recorded steps)
             Button(action: {
@@ -102,72 +138,12 @@ public struct WorkbenchView: View {
                     .font(.system(size: 12.5, weight: .medium))
             }
             .buttonStyle(.bordered)
+            .fixedSize(horizontal: true, vertical: false)
+        }
+    }
 
-            Divider().frame(height: 22)
-
-            // 4 Theme Switcher Pills
-            HStack(spacing: 4) {
-                ForEach(FilmThemeID.allCases) { theme in
-                    let isSelected = viewModel.selectedTheme == theme
-                    Button(action: { viewModel.selectedTheme = theme }) {
-                        HStack(spacing: 5) {
-                            Circle()
-                                .fill(themeSwatchColor(theme))
-                                .frame(width: 9, height: 9)
-                                .overlay(Circle().stroke(Color.primary.opacity(0.25), lineWidth: 0.7))
-                            Text(theme.displayName)
-                                .font(.system(size: 12, weight: isSelected ? .semibold : .regular))
-                        }
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 5)
-                        .background(
-                            isSelected ? Color.accentColor.opacity(0.16) : Color.clear,
-                            in: RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                .stroke(isSelected ? Color.accentColor : Color.clear, lineWidth: 1)
-                        )
-                    }
-                    .buttonStyle(.plain)
-                    .help(theme.subtitle)
-                }
-            }
-
-            // Aspect Ratio Picker (16:10 / 4:3)
-            Picker("", selection: $viewModel.selectedAspectRatio) {
-                ForEach(FilmAspectRatio.allCases) { ratio in
-                    Text(ratio.rawValue).tag(ratio)
-                }
-            }
-            .pickerStyle(.segmented)
-            .frame(width: 112)
-
-            Spacer()
-
-            // Optional Async AI Polish
-            Button(action: {
-                Task { await viewModel.runAIPolish() }
-            }) {
-                if viewModel.isPolishingCopy {
-                    ProgressView().controlSize(.small)
-                } else {
-                    Label("润色文案", systemImage: "wand.and.stars")
-                        .font(.system(size: 12.5))
-                }
-            }
-            .buttonStyle(.bordered)
-            .disabled(viewModel.steps.isEmpty || viewModel.isPolishingCopy)
-            .help("异步无 Prompt 图标文案润色")
-
-            Button(action: { viewModel.showAIPolishSheet = true }) {
-                Image(systemName: "slider.horizontal.3")
-            }
-            .buttonStyle(.bordered)
-            .help("AI 润色设置")
-
-            Divider().frame(height: 22)
-
+    private var primaryWorkflowRightControls: some View {
+        HStack(spacing: 8) {
             // One-click Copy Long Strip + Export PNG + Export HTML
             Button(action: { viewModel.copyLongStripToClipboard() }) {
                 Label("复制长图", systemImage: "doc.on.clipboard")
@@ -175,6 +151,7 @@ public struct WorkbenchView: View {
             }
             .buttonStyle(.borderedProminent)
             .disabled(viewModel.steps.isEmpty)
+            .fixedSize(horizontal: true, vertical: false)
 
             Button(action: { viewModel.exportLongStripPNG() }) {
                 Label("PNG", systemImage: "photo")
@@ -182,6 +159,7 @@ public struct WorkbenchView: View {
             }
             .buttonStyle(.bordered)
             .disabled(viewModel.steps.isEmpty)
+            .fixedSize(horizontal: true, vertical: false)
 
             Button(action: { viewModel.exportInteractiveHTML() }) {
                 Label("交互 HTML", systemImage: "globe")
@@ -189,59 +167,189 @@ public struct WorkbenchView: View {
             }
             .buttonStyle(.bordered)
             .disabled(viewModel.steps.isEmpty)
+            .fixedSize(horizontal: true, vertical: false)
+
+            // Split Menu: primary click runs AI polish (or opens settings when empty); dropdown offers polish & settings.
+            Menu {
+                Button {
+                    Task { await viewModel.runAIPolish() }
+                } label: {
+                    Label("立即润色步骤文案", systemImage: "wand.and.stars")
+                }
+                .disabled(viewModel.steps.isEmpty || viewModel.isPolishingCopy)
+
+                Divider()
+
+                Button {
+                    viewModel.showAIPolishSheet = true
+                } label: {
+                    Label("AI 润色与接口设置…", systemImage: "slider.horizontal.3")
+                }
+            } label: {
+                if viewModel.isPolishingCopy {
+                    HStack(spacing: 5) {
+                        ProgressView().controlSize(.small)
+                        Text("润色中")
+                            .font(.system(size: 12.5))
+                    }
+                } else {
+                    Label("AI 润色", systemImage: "wand.and.stars")
+                        .font(.system(size: 12.5))
+                }
+            } primaryAction: {
+                if !viewModel.steps.isEmpty && !viewModel.isPolishingCopy {
+                    Task { await viewModel.runAIPolish() }
+                } else {
+                    viewModel.showAIPolishSheet = true
+                }
+            }
+            .menuStyle(.borderedButton)
+            .fixedSize(horizontal: true, vertical: false)
+            .help("点击直接异步润色步骤文案，展开菜单可配置 AI 接口")
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
+    }
+
+    /// Row 2: Film theme pills, aspect ratio (16:10 / 4:3), and preview mode (长图总览 / 单步精修).
+    private var filmStyleAndPreviewBar: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 10) {
+                themePillsBar
+                Divider().frame(height: 18)
+                aspectRatioPicker
+                Spacer(minLength: 8)
+                previewModePicker
+            }
+
+            VStack(alignment: .leading, spacing: 8) {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    themePillsBar
+                }
+                HStack(spacing: 10) {
+                    aspectRatioPicker
+                    Spacer(minLength: 8)
+                    previewModePicker
+                }
+            }
+        }
+    }
+
+    private var themePillsBar: some View {
+        HStack(spacing: 4) {
+            ForEach(FilmThemeID.allCases) { theme in
+                let isSelected = viewModel.selectedTheme == theme
+                Button(action: { viewModel.selectedTheme = theme }) {
+                    HStack(spacing: 5) {
+                        Circle()
+                            .fill(themeSwatchColor(theme))
+                            .frame(width: 9, height: 9)
+                            .overlay(Circle().stroke(Color.primary.opacity(0.25), lineWidth: 0.7))
+                        Text(theme.displayName)
+                            .font(.system(size: 12, weight: isSelected ? .semibold : .regular))
+                    }
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 5)
+                    .background(
+                        isSelected ? Color.accentColor.opacity(0.16) : Color.clear,
+                        in: RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .stroke(isSelected ? Color.accentColor : Color.clear, lineWidth: 1)
+                    )
+                }
+                .buttonStyle(.plain)
+                .fixedSize(horizontal: true, vertical: false)
+                .help(theme.subtitle)
+            }
+        }
+    }
+
+    private var aspectRatioPicker: some View {
+        Picker("", selection: $viewModel.selectedAspectRatio) {
+            ForEach(FilmAspectRatio.allCases) { ratio in
+                Text(ratio.rawValue).tag(ratio)
+            }
+        }
+        .labelsHidden()
+        .pickerStyle(.segmented)
+        .frame(width: 108)
+        .fixedSize(horizontal: true, vertical: false)
+        .help("切换胶片单帧画幅比例")
+    }
+
+    private var previewModePicker: some View {
+        Picker("", selection: $viewModel.previewMode) {
+            ForEach(PreviewMode.allCases) { mode in
+                Text(mode.rawValue).tag(mode)
+            }
+        }
+        .labelsHidden()
+        .pickerStyle(.segmented)
+        .frame(width: 148)
+        .fixedSize(horizontal: true, vertical: false)
+        .help("切换完整长图总览与单步特写精修")
     }
 
     // MARK: - Permission Guidance Banner
 
     private var permissionBanner: some View {
-        HStack(spacing: 12) {
-            Image(systemName: "lock.shield")
-                .font(.system(size: 16))
-                .foregroundStyle(.orange)
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .center, spacing: 10) {
+                Image(systemName: "lock.shield")
+                    .font(.system(size: 15))
+                    .foregroundStyle(.orange)
 
-            VStack(alignment: .leading, spacing: 2) {
                 Text("需要系统权限才能实时录屏与识别控件（未授权也可先点「载入示例胶片」预览全部效果）")
                     .font(.system(size: 12.5, weight: .medium))
-                HStack(spacing: 12) {
-                    Label(
-                        viewModel.permissionStatus.screenRecordingGranted ? "屏幕录制：已授权" : "屏幕录制：未授权",
-                        systemImage: viewModel.permissionStatus.screenRecordingGranted ? "checkmark.circle.fill" : "exclamationmark.circle"
-                    )
-                    .foregroundStyle(viewModel.permissionStatus.screenRecordingGranted ? .green : .orange)
-                    .font(.system(size: 11.5))
+                    .fixedSize(horizontal: false, vertical: true)
 
-                    Label(
-                        viewModel.permissionStatus.accessibilityGranted ? "辅助功能：已授权" : "辅助功能：未授权",
-                        systemImage: viewModel.permissionStatus.accessibilityGranted ? "checkmark.circle.fill" : "exclamationmark.circle"
-                    )
-                    .foregroundStyle(viewModel.permissionStatus.accessibilityGranted ? .green : .orange)
-                    .font(.system(size: 11.5))
+                Spacer(minLength: 8)
+
+                HStack(spacing: 6) {
+                    if !viewModel.permissionStatus.screenRecordingGranted {
+                        Button("开启屏幕录制") {
+                            viewModel.requestScreenRecording()
+                        }
+                        .controlSize(.small)
+                        .fixedSize(horizontal: true, vertical: false)
+                    }
+                    if !viewModel.permissionStatus.accessibilityGranted {
+                        Button("开启辅助功能") {
+                            viewModel.requestAccessibility()
+                        }
+                        .controlSize(.small)
+                        .fixedSize(horizontal: true, vertical: false)
+                    }
+                    Button("刷新状态") {
+                        viewModel.refreshPermissions()
+                    }
+                    .controlSize(.small)
+                    .fixedSize(horizontal: true, vertical: false)
                 }
             }
 
-            Spacer()
+            HStack(spacing: 12) {
+                Label(
+                    viewModel.permissionStatus.screenRecordingGranted ? "屏幕录制：已授权" : "屏幕录制：未授权",
+                    systemImage: viewModel.permissionStatus.screenRecordingGranted ? "checkmark.circle.fill" : "exclamationmark.circle"
+                )
+                .foregroundStyle(viewModel.permissionStatus.screenRecordingGranted ? .green : .orange)
+                .font(.system(size: 11.5))
 
-            if !viewModel.permissionStatus.screenRecordingGranted {
-                Button("前往开启屏幕录制") {
-                    viewModel.requestScreenRecording()
-                }
-                .controlSize(.small)
+                Label(
+                    viewModel.permissionStatus.accessibilityGranted ? "辅助功能：已授权" : "辅助功能：未授权",
+                    systemImage: viewModel.permissionStatus.accessibilityGranted ? "checkmark.circle.fill" : "exclamationmark.circle"
+                )
+                .foregroundStyle(viewModel.permissionStatus.accessibilityGranted ? .green : .orange)
+                .font(.system(size: 11.5))
             }
-            if !viewModel.permissionStatus.accessibilityGranted {
-                Button("前往开启辅助功能") {
-                    viewModel.requestAccessibility()
-                }
-                .controlSize(.small)
-            }
-            Button("刷新状态") {
-                viewModel.refreshPermissions()
-            }
-            .controlSize(.small)
+
+            Text("提示：首次开启「屏幕录制」权限后，如状态未立即变绿，请退出并重开一次 SopFilm 生效。")
+                .font(.system(size: 11.5))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, 14)
         .padding(.vertical, 9)
         .background(Color.orange.opacity(0.08))
     }
@@ -291,13 +399,13 @@ public struct WorkbenchView: View {
     private var mainWorkbenchSplit: some View {
         HSplitView {
             leftFilmstripRail
-                .frame(minWidth: 210, idealWidth: 232, maxWidth: 280)
+                .frame(minWidth: 168, idealWidth: 224, maxWidth: 280)
 
             centerPreviewStage
-                .frame(minWidth: 520, maxWidth: .infinity)
+                .frame(minWidth: 310, maxWidth: .infinity)
 
             rightInspectorPanel
-                .frame(minWidth: 260, idealWidth: 290, maxWidth: 340)
+                .frame(minWidth: 215, idealWidth: 276, maxWidth: 340)
         }
     }
 
@@ -308,14 +416,9 @@ public struct WorkbenchView: View {
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(.secondary)
                 Spacer()
-                Picker("", selection: $viewModel.previewMode) {
-                    ForEach(PreviewMode.allCases) { mode in
-                        Text(mode.rawValue).tag(mode)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .controlSize(.small)
-                .frame(width: 132)
+                Text("点击单帧精修")
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.tertiary)
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
@@ -395,8 +498,7 @@ public struct WorkbenchView: View {
         )
         .contentShape(Rectangle())
         .onTapGesture {
-            viewModel.selectedStepID = step.stepId
-            viewModel.previewMode = .singleFrame
+            viewModel.selectStepForEditing(step.stepId)
         }
     }
 

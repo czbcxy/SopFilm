@@ -81,6 +81,9 @@ final class SopFilmAppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
+        if let appIcon = AppIconRenderer.loadApplicationIcon() {
+            NSApp.applicationIconImage = appIcon
+        }
 
         viewModel.onShowHUD = { [weak self] in
             self?.hudController.show()
@@ -90,6 +93,9 @@ final class SopFilmAppDelegate: NSObject, NSApplicationDelegate {
         }
         viewModel.onOpenWorkbench = { [weak self] in
             self?.openWorkbenchWindow()
+        }
+        viewModel.onHideWorkbench = { [weak self] in
+            self?.hideWorkbenchWindow()
         }
 
         // Register global shortcut ⌥⇧R to start/stop recording anywhere.
@@ -124,6 +130,24 @@ final class SopFilmAppDelegate: NSObject, NSApplicationDelegate {
             return
         }
 
+        let window = WorkbenchWindowFactory.makeWindow(viewModel: viewModel)
+        self.workbenchWindow = window
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    func hideWorkbenchWindow() {
+        workbenchWindow?.orderOut(nil)
+    }
+}
+
+/// Factory for the main Workbench window, kept public so automated tests can verify
+/// window properties (such as allowing external screenshot capture and narrow minimum size).
+@MainActor
+public enum WorkbenchWindowFactory {
+    public static let minimumSize = NSSize(width: 720, height: 580)
+
+    public static func makeWindow(viewModel: WorkbenchViewModel) -> NSWindow {
         let contentView = WorkbenchView(viewModel: viewModel)
         let hosting = NSHostingController(rootView: contentView)
 
@@ -134,14 +158,13 @@ final class SopFilmAppDelegate: NSObject, NSApplicationDelegate {
             defer: false
         )
         window.title = "点哪生哪 · SOP 胶片工作台"
+        window.minSize = minimumSize
         window.contentViewController = hosting
         window.center()
         window.isReleasedWhenClosed = false
-        // Exclude Workbench window from ScreenCaptureKit frames as extra belt-and-suspenders protection.
-        window.sharingType = .none
-
-        self.workbenchWindow = window
-        window.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        // Keep the default window sharingType (.readOnly) so external screenshot tools
+        // (macOS Screenshot, WeChat, Snipaste, CleanShot, etc.) can capture the Workbench.
+        // During live recording, ScreenStreamCapture excludes SopFilm's own process via SCContentFilter.
+        return window
     }
 }

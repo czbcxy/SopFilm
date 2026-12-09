@@ -8,8 +8,8 @@ import FramingCore
 import UniformTypeIdentifiers
 
 public enum PreviewMode: String, CaseIterable, Identifiable {
-    case singleFrame = "单步精修"
     case longStrip = "长图总览"
+    case singleFrame = "单步精修"
 
     public var id: String { rawValue }
 }
@@ -26,7 +26,7 @@ public final class WorkbenchViewModel: ObservableObject {
     @Published public var selectedAspectRatio: FilmAspectRatio = .ratio16x10 {
         didSet { rerenderAll() }
     }
-    @Published public var previewMode: PreviewMode = .singleFrame
+    @Published public var previewMode: PreviewMode = .longStrip
     @Published public var documentTitle: String = ""
     @Published public var selectedStepID: UUID?
     @Published public var permissionStatus: PermissionStatus = PermissionsManager.currentStatus()
@@ -53,13 +53,20 @@ public final class WorkbenchViewModel: ObservableObject {
     private var longStripRenderTask: Task<Void, Never>?
     private var stepRenderTasks: [UUID: Task<Void, Never>] = [:]
 
-    /// Callbacks wired by AppDelegate to show/hide the HUD and bring up the Workbench window.
+    /// Callbacks wired by AppDelegate to show/hide the HUD and show/hide the Workbench window.
     public var onShowHUD: (() -> Void)?
     public var onHideHUD: (() -> Void)?
     public var onOpenWorkbench: (() -> Void)?
+    public var onHideWorkbench: (() -> Void)?
 
-    public init(captureCoordinator: CaptureSessionCoordinator = CaptureSessionCoordinator()) {
+    private let startRecordingAction: (@MainActor () async -> Bool)?
+
+    public init(
+        captureCoordinator: CaptureSessionCoordinator = CaptureSessionCoordinator(),
+        startRecordingAction: (@MainActor () async -> Bool)? = nil
+    ) {
         self.captureCoordinator = captureCoordinator
+        self.startRecordingAction = startRecordingAction
         self.isRecording = captureCoordinator.isRecording
 
         captureCoordinator.$isRecording
@@ -141,10 +148,16 @@ public final class WorkbenchViewModel: ObservableObject {
 
     public func startRecording() async {
         refreshPermissions()
-        let started = await captureCoordinator.startRecording()
+        let started: Bool
+        if let startRecordingAction {
+            started = await startRecordingAction()
+        } else {
+            started = await captureCoordinator.startRecording()
+        }
         if started {
             isDemoSession = false
             documentTitle = ""
+            onHideWorkbench?()
             onShowHUD?()
             showToast("录制已开始 · 每次点击自动抓帧，按 ⌥⇧R 结束出片")
         } else {
@@ -158,20 +171,30 @@ public final class WorkbenchViewModel: ObservableObject {
     public func stopRecordingAndOpenWorkbench() {
         onHideHUD?()
         Task { @MainActor [weak self] in
-            guard let self else { return }
-            let captured = await self.captureCoordinator.stopRecording()
-            if captured.isEmpty {
-                self.showToast("未捕获到操作步骤，已打开工作台（可点击「载入示例胶片」体验）")
-            } else {
-                self.isDemoSession = false
-                self.selectedStepID = captured.first?.stepId
-                self.rerenderAll()
-                self.showToast("已生成 \(captured.count) 步智能特写胶片！")
-                if self.aiPolishConfig.enabled {
-                    await self.runAIPolish()
-                }
-            }
-            self.onOpenWorkbench?()
+            await self?.completeStopRecordingAndOpenWorkbench()
+        }
+    }
+
+    /// Async entry point for stopping recording and restoring the Workbench (used for deterministic testing).
+    public func stopRecordingAndOpenWorkbenchAsync() async {
+        onHideHUD?()
+        await completeStopRecordingAndOpenWorkbench()
+    }
+
+    private func completeStopRecordingAndOpenWorkbench() async {
+        let captured = await captureCoordinator.stopRecording()
+        if captured.isEmpty {
+            showToast("未捕获到操作步骤，已打开工作台（可点击「载入示例胶片」体验）")
+        } else {
+            isDemoSession = false
+            selectedStepID = captured.first?.stepId
+            previewMode = .longStrip
+            rerenderAll()
+            showToast("已生成 \(captured.count) 步智能特写胶片！")
+        }
+        onOpenWorkbench?()
+        if !captured.isEmpty && aiPolishConfig.enabled {
+            await runAIPolish()
         }
     }
 
@@ -181,8 +204,15 @@ public final class WorkbenchViewModel: ObservableObject {
         isDemoSession = true
         documentTitle = "CloudSail Studio 工作流发布指南"
         selectedStepID = captureCoordinator.steps.first?.stepId
+        previewMode = .longStrip
         rerenderAll()
         showToast("已载入 4 步高保真示例胶片（含智能构图、小地图与脱敏遮罩）")
+    }
+
+    /// Selects a specific step card from the left rail and enters single-frame editing mode.
+    public func selectStepForEditing(_ stepID: UUID) {
+        selectedStepID = stepID
+        previewMode = .singleFrame
     }
 
     // MARK: - Step Editing
