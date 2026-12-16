@@ -215,6 +215,14 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
   if (!session.isRecording || session.recordingTabId !== tabId) return;
   if (!isCapturableUrl(tab?.url)) return;
   try {
+    const parsed = new URL(tab.url);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return;
+    const originPattern = `${parsed.origin}/*`;
+    const granted = await chrome.permissions.contains({ origins: [originPattern] });
+    if (!granted) {
+      // Gracefully skip re-injection when optional origin permission has not been granted
+      return;
+    }
     await injectAndShowHud(tabId, steps.length);
   } catch {
     // Ignore transient navigation injection failures

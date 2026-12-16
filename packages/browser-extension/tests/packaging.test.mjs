@@ -33,7 +33,11 @@ test('manifest.json conforms to Chrome/Edge Manifest V3 specification and permis
   for (const perm of ['activeTab', 'scripting', 'storage', 'unlimitedStorage']) {
     assert.ok(manifest.permissions.includes(perm), `Missing MV3 permission: ${perm}`);
   }
-  assert.ok(Array.isArray(manifest.host_permissions) && manifest.host_permissions.length > 0);
+  assert.equal(manifest.host_permissions, undefined, 'host_permissions must not be declared statically');
+  assert.ok(
+    Array.isArray(manifest.optional_host_permissions) && manifest.optional_host_permissions.length > 0,
+    'optional_host_permissions must declare on-demand origins'
+  );
 
   for (const size of ['16', '48', '128']) {
     assert.equal(manifest.icons?.[size], `icons/icon${size}.png`);

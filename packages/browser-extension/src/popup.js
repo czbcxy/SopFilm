@@ -48,6 +48,22 @@
     }
   }
 
+  async function ensureSiteOriginPermission() {
+    try {
+      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+      if (!tab?.url) return;
+      const parsed = new URL(tab.url);
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return;
+      const originPattern = `${parsed.origin}/*`;
+      const hasPermission = await chrome.permissions.contains({ origins: [originPattern] });
+      if (!hasPermission) {
+        await chrome.permissions.request({ origins: [originPattern] });
+      }
+    } catch {
+      // Even if user denies optional cross-page permission, activeTab still supports single-page recording
+    }
+  }
+
   primaryBtn.addEventListener('click', async () => {
     showError('');
     primaryBtn.disabled = true;
@@ -60,6 +76,7 @@
         }
         showError(resp?.error || '停止录制失败，请重试。');
       } else {
+        await ensureSiteOriginPermission();
         const resp = await chrome.runtime.sendMessage({ type: 'START_RECORDING' });
         if (resp && resp.ok) {
           window.close();
