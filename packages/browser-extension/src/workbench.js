@@ -16,9 +16,11 @@ import {
 } from './framing-core.js';
 import {
   canvasToBlob,
+  DEFAULT_RENDER_OPTIONS,
   exportInteractiveHTML,
   FILM_THEMES,
   generateDemoSteps,
+  getCardSizePt,
   getThemePalette,
   renderFrameCard,
   renderLongStrip,
@@ -43,6 +45,7 @@ const state = {
   documentTitle: '',
   theme: 'darkroomSilver',
   aspectRatio: '16:10',
+  viewMode: 'closeup',
   selectedIndex: 0,
   isDemo: false,
   renderedDataUrls: [],
@@ -54,6 +57,8 @@ const state = {
 const docTitleInput = document.getElementById('docTitleInput');
 const themeGroup = document.getElementById('themeGroup');
 const aspectGroup = document.getElementById('aspectGroup');
+const viewModeGroup = document.getElementById('viewModeGroup');
+const stepViewModeGroup = document.getElementById('stepViewModeGroup');
 const loadDemoBtn = document.getElementById('loadDemoBtn');
 const exportHtmlBtn = document.getElementById('exportHtmlBtn');
 const downloadPngBtn = document.getElementById('downloadPngBtn');
@@ -94,7 +99,7 @@ function showToast(msg) {
 }
 
 function getRenderOptions() {
-  return { theme: state.theme, aspectRatio: state.aspectRatio, scale: 2.0 };
+  return { theme: state.theme, aspectRatio: state.aspectRatio, viewMode: state.viewMode, scale: 2.0 };
 }
 
 function buildThemeButtons() {
@@ -127,6 +132,9 @@ function updateControlHighlight() {
   }
   for (const btn of aspectGroup.querySelectorAll('.seg-btn')) {
     btn.classList.toggle('active', btn.dataset.aspect === state.aspectRatio);
+  }
+  for (const btn of viewModeGroup.querySelectorAll('.seg-btn')) {
+    btn.classList.toggle('active', btn.dataset.viewMode === state.viewMode);
   }
 }
 
@@ -196,30 +204,99 @@ async function renderAll() {
 
   framesList.innerHTML = '';
   state.renderedDataUrls.forEach((url, idx) => {
-    const slot = document.createElement('div');
-    slot.className = 'frame-slot' + (idx === state.selectedIndex ? ' selected' : '');
-    slot.dataset.index = String(idx);
-
-    const img = document.createElement('img');
-    img.src = url;
-    img.alt = resolveStepTitle(state.steps[idx]);
-
-    const tag = document.createElement('div');
-    tag.className = 'frame-overlay-tag';
-    tag.textContent = idx === state.selectedIndex ? `第 ${idx + 1} 帧 · 精修中` : `点击精修第 ${idx + 1} 帧`;
-
-    slot.appendChild(img);
-    slot.appendChild(tag);
-    slot.addEventListener('click', () => {
-      state.selectedIndex = idx;
-      syncSelectedSlots();
-      renderInspector();
-    });
+    const slot = buildFrameSlot(url, idx);
     framesList.appendChild(slot);
   });
 
-  stageSummary.textContent = `完整胶片长图总览（共 ${state.steps.length} 帧 · @2x 高清）· 点击任意帧精修`;
+  stageSummary.textContent = `完整胶片长图总览（共 ${state.steps.length} 帧 · @2x 高清）· 点击小地图可切换完整大屏`;
   renderInspector();
+}
+
+function getEffectiveStepViewMode(step) {
+  if (!step) return state.viewMode;
+  return step.viewMode === 'full' || step.viewMode === 'closeup' ? step.viewMode : state.viewMode;
+}
+
+async function toggleStepViewMode(idx, targetMode) {
+  const step = state.steps[idx];
+  if (!step) return;
+  step.viewMode = targetMode;
+  state.selectedIndex = idx;
+  await reRenderSingleStep(idx);
+  syncSelectedSlots();
+  renderInspector();
+  await persistStepsIfReal();
+  showToast(targetMode === 'full' ? `第 ${idx + 1} 帧已切换为完整大屏` : `第 ${idx + 1} 帧已切回智能特写`);
+}
+
+function attachSlotInteractiveControls(slot, idx) {
+  slot.querySelectorAll('.minimap-hotspot, .view-switch-pill').forEach((el) => el.remove());
+
+  const step = state.steps[idx];
+  const framing = state.renderedFramings[idx];
+  if (!step || !framing) return;
+
+  const effectiveMode = getEffectiveStepViewMode(step);
+  if (effectiveMode === 'full') {
+    const pill = document.createElement('button');
+    pill.type = 'button';
+    pill.className = 'view-switch-pill';
+    pill.textContent = '完整大屏 · 切回特写';
+    pill.addEventListener('click', (e) => {
+      e.stopPropagation();
+      toggleStepViewMode(idx, 'closeup');
+    });
+    slot.appendChild(pill);
+    return;
+  }
+
+  if (framing.minimap?.rectInViewportPt) {
+    const cardPt = getCardSizePt(getRenderOptions());
+    const pad = DEFAULT_RENDER_OPTIONS.outerPaddingPt;
+    const box = framing.minimap.rectInViewportPt;
+    const hotspot = document.createElement('div');
+    hotspot.className = 'minimap-hotspot';
+    hotspot.title = '点击切换为完整大屏';
+    hotspot.style.left = `${(((pad + box.x) / cardPt.width) * 100).toFixed(3)}%`;
+    hotspot.style.top = `${(((pad + box.y) / cardPt.height) * 100).toFixed(3)}%`;
+    hotspot.style.width = `${((box.width / cardPt.width) * 100).toFixed(3)}%`;
+    hotspot.style.height = `${((box.height / cardPt.height) * 100).toFixed(3)}%`;
+
+    const tip = document.createElement('span');
+    tip.className = 'minimap-hotspot-tip';
+    tip.textContent = '点击切换显示大屏';
+    hotspot.appendChild(tip);
+
+    hotspot.addEventListener('click', (e) => {
+      e.stopPropagation();
+      toggleStepViewMode(idx, 'full');
+    });
+    slot.appendChild(hotspot);
+  }
+}
+
+function buildFrameSlot(url, idx) {
+  const slot = document.createElement('div');
+  slot.className = 'frame-slot' + (idx === state.selectedIndex ? ' selected' : '');
+  slot.dataset.index = String(idx);
+
+  const img = document.createElement('img');
+  img.src = url;
+  img.alt = resolveStepTitle(state.steps[idx]);
+
+  const tag = document.createElement('div');
+  tag.className = 'frame-overlay-tag';
+  tag.textContent = idx === state.selectedIndex ? `第 ${idx + 1} 帧 · 精修中` : `点击精修第 ${idx + 1} 帧`;
+
+  slot.appendChild(img);
+  slot.appendChild(tag);
+  attachSlotInteractiveControls(slot, idx);
+  slot.addEventListener('click', () => {
+    state.selectedIndex = idx;
+    syncSelectedSlots();
+    renderInspector();
+  });
+  return slot;
 }
 
 async function reRenderSingleStep(idx) {
@@ -230,8 +307,10 @@ async function reRenderSingleStep(idx) {
   state.renderedDataUrls[idx] = url;
   state.renderedFramings[idx] = framing;
 
-  const slotImg = framesList.querySelector(`.frame-slot[data-index="${idx}"] img`);
+  const slot = framesList.querySelector(`.frame-slot[data-index="${idx}"]`);
+  const slotImg = slot?.querySelector('img');
   if (slotImg) slotImg.src = url;
+  if (slot) attachSlotInteractiveControls(slot, idx);
   if (idx === state.selectedIndex) {
     inspPreviewImg.src = url;
   }
@@ -266,6 +345,9 @@ function renderInspector() {
     moveUpBtn.disabled = true;
     moveDownBtn.disabled = true;
     deleteStepBtn.disabled = true;
+    for (const btn of stepViewModeGroup.querySelectorAll('.seg-btn')) {
+      btn.disabled = true;
+    }
     return;
   }
 
@@ -279,9 +361,18 @@ function renderInspector() {
   // Metrics chips
   inspMetrics.innerHTML = '';
   const chips = [];
+  const effectiveMode = getEffectiveStepViewMode(step);
   if (framing) {
-    chips.push(`特写 ${framing.zoomFactor.toFixed(2)}x`);
-    chips.push(framing.minimap ? `雷达小地图：${CORNER_LABELS[framing.minimap.corner] || framing.minimap.corner}` : '小地图：全景无需');
+    if (effectiveMode === 'full') {
+      chips.push('完整大屏');
+    } else {
+      chips.push(`特写 ${framing.zoomFactor.toFixed(2)}x`);
+      chips.push(framing.minimap ? `雷达小地图：${CORNER_LABELS[framing.minimap.corner] || framing.minimap.corner}` : '小地图：全景无需');
+    }
+  }
+  for (const btn of stepViewModeGroup.querySelectorAll('.seg-btn')) {
+    btn.classList.toggle('active', btn.dataset.stepView === effectiveMode);
+    btn.disabled = false;
   }
   chips.push(TARGET_SOURCE_LABELS[step.targetRectNorm?.source] || 'DOM 语义');
   if (step.windowContext?.appName) chips.push(step.windowContext.appName);
@@ -376,6 +467,28 @@ aspectGroup.addEventListener('click', (e) => {
   state.aspectRatio = btn.dataset.aspect;
   updateControlHighlight();
   renderAll();
+});
+
+viewModeGroup.addEventListener('click', async (e) => {
+  const btn = e.target.closest('.seg-btn');
+  if (!btn || !btn.dataset.viewMode) return;
+  const nextMode = btn.dataset.viewMode === 'full' ? 'full' : 'closeup';
+  state.viewMode = nextMode;
+  state.steps.forEach((s) => {
+    delete s.viewMode;
+  });
+  updateControlHighlight();
+  await renderAll();
+  await persistStepsIfReal();
+  showToast(nextMode === 'full' ? '已切换为全部只显示大屏' : '已切换为全部智能特写');
+});
+
+stepViewModeGroup.addEventListener('click', (e) => {
+  const btn = e.target.closest('.seg-btn');
+  if (!btn || !btn.dataset.stepView) return;
+  const targetMode = btn.dataset.stepView === 'full' ? 'full' : 'closeup';
+  if (getEffectiveStepViewMode(state.steps[state.selectedIndex]) === targetMode) return;
+  toggleStepViewMode(state.selectedIndex, targetMode);
 });
 
 stepTitleInput.addEventListener('input', async () => {

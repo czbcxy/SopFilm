@@ -435,9 +435,10 @@ function computeMinimap(cropRectPt, windowRectPt, viewportSizePt, targetInViewpo
 }
 
 /**
- * Computes deterministic close-up framing layout for an SOPStepEvent.
+ * Computes deterministic close-up (or full-screen overview) framing layout for an SOPStepEvent.
  */
-export function computeFraming(event, aspectRatio = '16:10') {
+export function computeFraming(event, aspectRatio = '16:10', options = {}) {
+  const viewMode = (options.viewMode || event.viewMode) === 'full' ? 'full' : 'closeup';
   const aspectSpec = getAspectSpec(aspectRatio);
   const viewportSizePt = { width: aspectSpec.viewportWidthPt, height: aspectSpec.viewportHeightPt };
   const targetAspect = aspectSpec.ratio;
@@ -491,7 +492,25 @@ export function computeFraming(event, aspectRatio = '16:10') {
   let needsBackdropLetterbox;
   let bisectedSiblingCount;
 
-  if (winRectPt.width < minCropW || winRectPt.height < minCropH) {
+  if (viewMode === 'full') {
+    cropRectPt = winRectPt;
+    const scaleX = viewportSizePt.width / Math.max(winRectPt.width, 1);
+    const scaleY = viewportSizePt.height / Math.max(winRectPt.height, 1);
+    const scale = Math.min(scaleX, scaleY);
+    zoomFactor = scale;
+    const drawnW = winRectPt.width * scale;
+    const drawnH = winRectPt.height * scale;
+    viewportContentRectPt = makeRect(
+      (viewportSizePt.width - drawnW) * 0.5,
+      (viewportSizePt.height - drawnH) * 0.5,
+      drawnW,
+      drawnH
+    );
+    needsBackdropLetterbox =
+      Math.abs(drawnW - viewportSizePt.width) > 0.5 ||
+      Math.abs(drawnH - viewportSizePt.height) > 0.5;
+    bisectedSiblingCount = 0;
+  } else if (winRectPt.width < minCropW || winRectPt.height < minCropH) {
     cropRectPt = winRectPt;
     const scaleX = viewportSizePt.width / Math.max(winRectPt.width, 1);
     const scaleY = viewportSizePt.height / Math.max(winRectPt.height, 1);
@@ -589,17 +608,21 @@ export function computeFraming(event, aspectRatio = '16:10') {
     }
   }
 
-  const minimap = computeMinimap(
-    cropRectPt,
-    winRectPt,
-    viewportSizePt,
-    targetRectInViewportPt,
-    needsBackdropLetterbox
-  );
+  const minimap =
+    viewMode === 'full'
+      ? null
+      : computeMinimap(
+          cropRectPt,
+          winRectPt,
+          viewportSizePt,
+          targetRectInViewportPt,
+          needsBackdropLetterbox
+        );
 
   const cropRectNorm = normalizeRect(cropRectPt, frameSizePt, true);
 
   return {
+    viewMode,
     aspectRatio: aspectSpec.id,
     viewportSizePt,
     cropRectNorm,

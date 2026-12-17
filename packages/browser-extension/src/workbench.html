@@ -283,6 +283,58 @@
   .frame-slot.selected .frame-overlay-tag {
     opacity: 1;
   }
+  .minimap-hotspot {
+    position: absolute;
+    border-radius: 8px;
+    border: 2px solid transparent;
+    cursor: pointer;
+    z-index: 4;
+    transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+  }
+  .minimap-hotspot:hover {
+    border-color: var(--accent);
+    background: rgba(245, 158, 11, 0.16);
+    box-shadow: 0 0 0 2px rgba(15, 17, 23, 0.55);
+  }
+  .minimap-hotspot-tip {
+    position: absolute;
+    left: 50%;
+    bottom: calc(100% + 6px);
+    transform: translateX(-50%);
+    white-space: nowrap;
+    padding: 4px 8px;
+    border-radius: 6px;
+    background: rgba(15, 17, 23, 0.92);
+    border: 1px solid rgba(245, 158, 11, 0.65);
+    color: #FCD34D;
+    font-size: 11px;
+    font-weight: 600;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.15s ease;
+  }
+  .minimap-hotspot:hover .minimap-hotspot-tip {
+    opacity: 1;
+  }
+  .view-switch-pill {
+    position: absolute;
+    top: 14px;
+    left: 18px;
+    padding: 5px 10px;
+    border-radius: 999px;
+    background: rgba(15, 17, 23, 0.86);
+    border: 1px solid rgba(245, 158, 11, 0.55);
+    color: #FCD34D;
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+    z-index: 4;
+    transition: background 0.15s ease, transform 0.12s ease;
+  }
+  .view-switch-pill:hover {
+    background: rgba(245, 158, 11, 0.22);
+    transform: translateY(-1px);
+  }
   .strip-footer {
     text-align: center;
     padding: 16px 20px;
@@ -440,6 +492,10 @@
         <button class="seg-btn active" data-aspect="16:10" type="button">16:10</button>
         <button class="seg-btn" data-aspect="4:3" type="button">4:3</button>
       </div>
+      <div id="viewModeGroup" class="seg-group" role="group" aria-label="全局视角">
+        <button class="seg-btn active" data-view-mode="closeup" type="button">智能特写</button>
+        <button class="seg-btn" data-view-mode="full" type="button">仅显示大屏</button>
+      </div>
     </div>
 
     <div class="toolbar-right">
@@ -479,6 +535,12 @@
         </div>
         <img id="inspPreviewImg" class="insp-preview" alt="当前帧预览" />
         <div id="inspMetrics" class="metric-row"></div>
+        <div class="inline-actions" style="margin-top:10px;">
+          <div id="stepViewModeGroup" class="seg-group" role="group" aria-label="单帧视角" style="width:100%;">
+            <button class="seg-btn active" data-step-view="closeup" type="button" style="flex:1;justify-content:center;">智能特写</button>
+            <button class="seg-btn" data-step-view="full" type="button" style="flex:1;justify-content:center;">完整大屏</button>
+          </div>
+        </div>
       </div>
 
       <div class="insp-section">

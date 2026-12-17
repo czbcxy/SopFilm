@@ -256,3 +256,24 @@ test('detectSensitiveRegions masks secrets & password fields while protecting pr
   assert.equal(pwdRegions.length, 1);
   assert.equal(pwdRegions[0].kind, 'passwordField');
 });
+
+test('computeFraming supports full-screen overview mode without minimap', () => {
+  const step = makeEvent({
+    targetRectPt: makeRect(830, 110, 150, 36),
+    sensitiveRectsNorm: [
+      { kind: 'email', matchedPreview: 'ops@example.com', rect: makeRect(0.2, 0.3, 0.15, 0.03), enabled: true },
+    ],
+  });
+
+  const fullByOpt = computeFraming(step, '16:10', { viewMode: 'full' });
+  assert.equal(fullByOpt.viewMode, 'full');
+  assert.equal(fullByOpt.minimap, null);
+  assert.deepEqual(fullByOpt.cropRectPt, fullByOpt.windowRectPt);
+  assert.equal(fullByOpt.sensitiveRegionsInViewport.length, 1);
+
+  const fullByStep = computeFraming({ ...step, viewMode: 'full' }, '4:3');
+  assert.equal(fullByStep.viewMode, 'full');
+  assert.equal(fullByStep.minimap, null);
+  assert.equal(fullByStep.needsBackdropLetterbox, true);
+  assert.ok(fullByStep.targetRectInViewportPt.width > 0);
+});

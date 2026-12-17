@@ -141,6 +141,7 @@ export function getThemePalette(themeId = 'darkroomSilver') {
 export const DEFAULT_RENDER_OPTIONS = {
   theme: 'darkroomSilver',
   aspectRatio: '16:10',
+  viewMode: 'closeup',
   scale: 2.0,
   outerPaddingPt: 36.0,
   slateBarHeightPt: 64.0,
@@ -766,7 +767,8 @@ function drawLayer5SlateBar(ctx, rect, step, totalSteps, palette) {
  */
 export async function renderFrameCard(step, totalSteps, options = {}, { createCanvas = createDefaultCanvas } = {}) {
   const opt = resolveRenderOptions(options);
-  const framing = computeFraming(step, opt.aspectRatio);
+  const effectiveViewMode = step.viewMode === 'full' || step.viewMode === 'closeup' ? step.viewMode : opt.viewMode;
+  const framing = computeFraming(step, opt.aspectRatio, { viewMode: effectiveViewMode });
   const cardPt = getCardSizePt(opt);
   const widthPx = Math.round(cardPt.width * opt.scale);
   const heightPx = Math.round(cardPt.height * opt.scale);
@@ -944,7 +946,8 @@ export function buildInteractiveHTML({ steps = [], renderedFrames = [], document
 
   const payloads = steps.map((rawStep, idx) => {
     const step = { ...rawStep, index: idx + 1 };
-    const framing = computeFraming(step, opt.aspectRatio);
+    const effectiveViewMode = step.viewMode === 'full' || step.viewMode === 'closeup' ? step.viewMode : opt.viewMode;
+    const framing = computeFraming(step, opt.aspectRatio, { viewMode: effectiveViewMode });
     const rendered = renderedFrames[idx] || {};
     const winRect = framing.windowRectPt;
     const cropRect = framing.cropRectPt;
@@ -959,7 +962,8 @@ export function buildInteractiveHTML({ steps = [], renderedFrames = [], document
       gesture: step.gesture || 'click',
       shortcut: formatShortcutCapsule(step.modifiers),
       sourceBadge: TARGET_SOURCE_LABELS[step.targetRectNorm?.source] || 'DOM 语义',
-      zoomLabel: `${framing.zoomFactor.toFixed(2)}x`,
+      viewMode: framing.viewMode,
+      zoomLabel: framing.viewMode === 'full' ? '完整大屏' : `${framing.zoomFactor.toFixed(2)}x`,
       frameDataURI: rendered.frameDataURI || '',
       contextThumbDataURI: rendered.contextThumbDataURI || null,
       highlightX: (cropRect.x - winRect.x) / Math.max(winRect.width, 1),
@@ -1128,7 +1132,7 @@ export function buildInteractiveHTML({ steps = [], renderedFrames = [], document
     if (step.shortcut) {
       const b = document.createElement('span'); b.className = 'badge'; b.textContent = step.shortcut; badges.appendChild(b);
     }
-    const zB = document.createElement('span'); zB.className = 'badge'; zB.textContent = '特写 ' + step.zoomLabel; badges.appendChild(zB);
+    const zB = document.createElement('span'); zB.className = 'badge'; zB.textContent = step.viewMode === 'full' ? '完整大屏' : ('特写 ' + step.zoomLabel); badges.appendChild(zB);
     if (step.sensitiveCount > 0) {
       const sB = document.createElement('span'); sB.className = 'badge'; sB.textContent = '已脱敏 ' + step.sensitiveCount + ' 处'; badges.appendChild(sB);
     }
