@@ -142,6 +142,7 @@ export const DEFAULT_RENDER_OPTIONS = {
   theme: 'darkroomSilver',
   aspectRatio: '16:10',
   viewMode: 'closeup',
+  showCursor: true,
   scale: 2.0,
   outerPaddingPt: 36.0,
   slateBarHeightPt: 64.0,
@@ -503,7 +504,7 @@ function drawPrivacyMasks(ctx, viewportRect, sourceImg, framing, palette, create
   ctx.restore();
 }
 
-function drawLayer3FocusAndCursor(ctx, viewportRect, step, framing, palette) {
+function drawLayer3FocusAndCursor(ctx, viewportRect, step, framing, palette, showCursor = true) {
   ctx.save();
   roundedRectPath(ctx, 0, 0, viewportRect.width, viewportRect.height, 12);
   ctx.clip();
@@ -553,48 +554,50 @@ function drawLayer3FocusAndCursor(ctx, viewportRect, step, framing, palette) {
     ctx.restore();
   }
 
-  // Dual concentric click ripples
-  ctx.save();
-  const outerR = step.gesture === 'doubleClick' ? 20 : 16;
-  ctx.strokeStyle = rgbaOf(palette.accentRGB, 0.45);
-  ctx.lineWidth = 1.5;
-  if (step.gesture === 'rightClick') ctx.setLineDash([4, 3]);
-  ctx.beginPath();
-  ctx.arc(p.x, p.y, outerR, 0, Math.PI * 2);
-  ctx.stroke();
+  if (showCursor) {
+    // Dual concentric click ripples
+    ctx.save();
+    const outerR = step.gesture === 'doubleClick' ? 20 : 16;
+    ctx.strokeStyle = rgbaOf(palette.accentRGB, 0.45);
+    ctx.lineWidth = 1.5;
+    if (step.gesture === 'rightClick') ctx.setLineDash([4, 3]);
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, outerR, 0, Math.PI * 2);
+    ctx.stroke();
 
-  ctx.setLineDash([]);
-  ctx.fillStyle = rgbaOf(palette.accentRGB, 0.18);
-  ctx.strokeStyle = rgbaOf(palette.accentRGB, 0.85);
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  ctx.arc(p.x, p.y, 9, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
-  ctx.restore();
+    ctx.setLineDash([]);
+    ctx.fillStyle = rgbaOf(palette.accentRGB, 0.18);
+    ctx.strokeStyle = rgbaOf(palette.accentRGB, 0.85);
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, 9, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
 
-  // Crisp vector cursor arrow anchored at pointer tip
-  ctx.save();
-  ctx.translate(p.x, p.y);
-  ctx.shadowColor = 'rgba(0, 0, 0, 0.45)';
-  ctx.shadowBlur = 5;
-  ctx.shadowOffsetY = 2;
-  ctx.beginPath();
-  ctx.moveTo(0, 0);
-  ctx.lineTo(0, 21);
-  ctx.lineTo(5.2, 16.4);
-  ctx.lineTo(9.0, 24.4);
-  ctx.lineTo(12.2, 22.9);
-  ctx.lineTo(8.5, 15.0);
-  ctx.lineTo(15.2, 14.8);
-  ctx.closePath();
-  ctx.fillStyle = '#0F1217';
-  ctx.strokeStyle = '#FFFFFF';
-  ctx.lineWidth = 1.7;
-  ctx.lineJoin = 'round';
-  ctx.fill();
-  ctx.stroke();
-  ctx.restore();
+    // Crisp vector cursor arrow anchored at pointer tip
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.45)';
+    ctx.shadowBlur = 5;
+    ctx.shadowOffsetY = 2;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(0, 21);
+    ctx.lineTo(5.2, 16.4);
+    ctx.lineTo(9.0, 24.4);
+    ctx.lineTo(12.2, 22.9);
+    ctx.lineTo(8.5, 15.0);
+    ctx.lineTo(15.2, 14.8);
+    ctx.closePath();
+    ctx.fillStyle = '#0F1217';
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = 1.7;
+    ctx.lineJoin = 'round';
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
 
   // Top-left step index badge
   const badgeRect = makeRect(14, 14, 34, 24);
@@ -793,9 +796,10 @@ export async function renderFrameCard(step, totalSteps, options = {}, { createCa
   ctx.translate(viewportRect.x, viewportRect.y);
   const localViewport = makeRect(0, 0, viewportRect.width, viewportRect.height);
 
+  const effectiveShowCursor = typeof step.showCursor === 'boolean' ? step.showCursor : opt.showCursor !== false;
   drawLayer2Viewport(ctx, localViewport, sourceImg, framing, palette);
   drawPrivacyMasks(ctx, localViewport, sourceImg, framing, palette, createCanvas);
-  drawLayer3FocusAndCursor(ctx, localViewport, step, framing, palette);
+  drawLayer3FocusAndCursor(ctx, localViewport, step, framing, palette, effectiveShowCursor);
 
   if (framing.minimap) {
     drawRadarMinimap(ctx, framing.minimap, sourceImg, step, palette);

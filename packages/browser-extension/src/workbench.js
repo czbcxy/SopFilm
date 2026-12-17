@@ -46,6 +46,7 @@ const state = {
   theme: 'darkroomSilver',
   aspectRatio: '16:10',
   viewMode: 'closeup',
+  showCursor: true,
   selectedIndex: 0,
   isDemo: false,
   renderedDataUrls: [],
@@ -58,7 +59,9 @@ const docTitleInput = document.getElementById('docTitleInput');
 const themeGroup = document.getElementById('themeGroup');
 const aspectGroup = document.getElementById('aspectGroup');
 const viewModeGroup = document.getElementById('viewModeGroup');
+const globalCursorBtn = document.getElementById('globalCursorBtn');
 const stepViewModeGroup = document.getElementById('stepViewModeGroup');
+const stepCursorToggle = document.getElementById('stepCursorToggle');
 const loadDemoBtn = document.getElementById('loadDemoBtn');
 const exportHtmlBtn = document.getElementById('exportHtmlBtn');
 const downloadPngBtn = document.getElementById('downloadPngBtn');
@@ -99,7 +102,13 @@ function showToast(msg) {
 }
 
 function getRenderOptions() {
-  return { theme: state.theme, aspectRatio: state.aspectRatio, viewMode: state.viewMode, scale: 2.0 };
+  return {
+    theme: state.theme,
+    aspectRatio: state.aspectRatio,
+    viewMode: state.viewMode,
+    showCursor: state.showCursor,
+    scale: 2.0,
+  };
 }
 
 function buildThemeButtons() {
@@ -136,6 +145,8 @@ function updateControlHighlight() {
   for (const btn of viewModeGroup.querySelectorAll('.seg-btn')) {
     btn.classList.toggle('active', btn.dataset.viewMode === state.viewMode);
   }
+  globalCursorBtn.classList.toggle('active', state.showCursor);
+  globalCursorBtn.textContent = state.showCursor ? '显示鼠标' : '已隐藏鼠标';
 }
 
 function applyOverviewPalette() {
@@ -229,8 +240,25 @@ async function toggleStepViewMode(idx, targetMode) {
   showToast(targetMode === 'full' ? `第 ${idx + 1} 帧已切换为完整大屏` : `第 ${idx + 1} 帧已切回智能特写`);
 }
 
+function getEffectiveStepShowCursor(step) {
+  if (!step) return state.showCursor;
+  return typeof step.showCursor === 'boolean' ? step.showCursor : state.showCursor;
+}
+
+async function toggleStepShowCursor(idx, nextShowCursor) {
+  const step = state.steps[idx];
+  if (!step) return;
+  step.showCursor = Boolean(nextShowCursor);
+  state.selectedIndex = idx;
+  await reRenderSingleStep(idx);
+  syncSelectedSlots();
+  renderInspector();
+  await persistStepsIfReal();
+  showToast(step.showCursor ? `第 ${idx + 1} 帧已显示鼠标` : `第 ${idx + 1} 帧已去掉鼠标`);
+}
+
 function attachSlotInteractiveControls(slot, idx) {
-  slot.querySelectorAll('.minimap-hotspot, .view-switch-pill').forEach((el) => el.remove());
+  slot.querySelectorAll('.minimap-hotspot, .view-switch-pill, .frame-full-actions').forEach((el) => el.remove());
 
   const step = state.steps[idx];
   const framing = state.renderedFramings[idx];
@@ -238,6 +266,9 @@ function attachSlotInteractiveControls(slot, idx) {
 
   const effectiveMode = getEffectiveStepViewMode(step);
   if (effectiveMode === 'full') {
+    const actions = document.createElement('div');
+    actions.className = 'frame-full-actions';
+
     const pill = document.createElement('button');
     pill.type = 'button';
     pill.className = 'view-switch-pill';
@@ -246,7 +277,20 @@ function attachSlotInteractiveControls(slot, idx) {
       e.stopPropagation();
       toggleStepViewMode(idx, 'closeup');
     });
-    slot.appendChild(pill);
+
+    const cursorVisible = getEffectiveStepShowCursor(step);
+    const cursorPill = document.createElement('button');
+    cursorPill.type = 'button';
+    cursorPill.className = 'view-switch-pill' + (cursorVisible ? ' muted' : '');
+    cursorPill.textContent = cursorVisible ? '去掉鼠标' : '已去掉鼠标 · 恢复';
+    cursorPill.addEventListener('click', (e) => {
+      e.stopPropagation();
+      toggleStepShowCursor(idx, !cursorVisible);
+    });
+
+    actions.appendChild(pill);
+    actions.appendChild(cursorPill);
+    slot.appendChild(actions);
     return;
   }
 
@@ -348,6 +392,7 @@ function renderInspector() {
     for (const btn of stepViewModeGroup.querySelectorAll('.seg-btn')) {
       btn.disabled = true;
     }
+    stepCursorToggle.disabled = true;
     return;
   }
 
@@ -373,6 +418,12 @@ function renderInspector() {
   for (const btn of stepViewModeGroup.querySelectorAll('.seg-btn')) {
     btn.classList.toggle('active', btn.dataset.stepView === effectiveMode);
     btn.disabled = false;
+  }
+  const cursorVisible = getEffectiveStepShowCursor(step);
+  stepCursorToggle.disabled = false;
+  stepCursorToggle.checked = cursorVisible;
+  if (!cursorVisible) {
+    chips.push('已隐藏鼠标');
   }
   chips.push(TARGET_SOURCE_LABELS[step.targetRectNorm?.source] || 'DOM 语义');
   if (step.windowContext?.appName) chips.push(step.windowContext.appName);
@@ -489,6 +540,21 @@ stepViewModeGroup.addEventListener('click', (e) => {
   const targetMode = btn.dataset.stepView === 'full' ? 'full' : 'closeup';
   if (getEffectiveStepViewMode(state.steps[state.selectedIndex]) === targetMode) return;
   toggleStepViewMode(state.selectedIndex, targetMode);
+});
+
+globalCursorBtn.addEventListener('click', async () => {
+  state.showCursor = !state.showCursor;
+  state.steps.forEach((s) => {
+    delete s.showCursor;
+  });
+  updateControlHighlight();
+  await renderAll();
+  await persistStepsIfReal();
+  showToast(state.showCursor ? '已恢复显示全部鼠标指针' : '已隐藏全部鼠标指针与波纹');
+});
+
+stepCursorToggle.addEventListener('change', () => {
+  toggleStepShowCursor(state.selectedIndex, stepCursorToggle.checked);
 });
 
 stepTitleInput.addEventListener('input', async () => {
