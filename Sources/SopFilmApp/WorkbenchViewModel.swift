@@ -26,6 +26,8 @@ public final class WorkbenchViewModel: ObservableObject {
     @Published public var selectedAspectRatio: FilmAspectRatio = .ratio16x10 {
         didSet { rerenderAll() }
     }
+    @Published public var selectedViewMode: StepViewMode = .closeup
+    @Published public var showCursor: Bool = true
     @Published public var previewMode: PreviewMode = .longStrip
     @Published public var documentTitle: String = ""
     @Published public var selectedStepID: UUID?
@@ -102,6 +104,8 @@ public final class WorkbenchViewModel: ObservableObject {
         FilmRenderOptions(
             theme: selectedTheme,
             aspectRatio: selectedAspectRatio,
+            viewMode: selectedViewMode,
+            showCursor: showCursor,
             scale: 2.0
         )
     }
@@ -113,7 +117,16 @@ public final class WorkbenchViewModel: ObservableObject {
 
     public var selectedFraming: FramingResult? {
         guard let step = selectedStep else { return nil }
-        return FramingEngine.computeFraming(for: step, aspectRatio: selectedAspectRatio)
+        let mode = effectiveViewMode(for: step)
+        return FramingEngine.computeFraming(for: step, aspectRatio: selectedAspectRatio, viewMode: mode)
+    }
+
+    public func effectiveViewMode(for step: SOPStepEvent) -> StepViewMode {
+        step.viewModeOverride ?? selectedViewMode
+    }
+
+    public func effectiveShowCursor(for step: SOPStepEvent) -> Bool {
+        step.showCursorOverride ?? showCursor
     }
 
     // MARK: - Permissions
@@ -269,6 +282,40 @@ public final class WorkbenchViewModel: ObservableObject {
         captureCoordinator.steps[idx].customFocusNorm = nil
         rerenderStepAsync(at: idx, longStripDebounceMs: 120)
         showToast("已恢复智能自动构图焦点")
+    }
+
+    public func setGlobalViewMode(_ mode: StepViewMode) {
+        selectedViewMode = mode
+        for idx in captureCoordinator.steps.indices {
+            captureCoordinator.steps[idx].viewModeOverride = nil
+        }
+        rerenderAll()
+        showToast(mode == .full ? "已切换为全部仅显示大屏" : "已切换为全部智能特写")
+    }
+
+    public func toggleGlobalShowCursor() {
+        showCursor.toggle()
+        for idx in captureCoordinator.steps.indices {
+            captureCoordinator.steps[idx].showCursorOverride = nil
+        }
+        rerenderAll()
+        showToast(showCursor ? "已恢复显示全部鼠标指针" : "已隐藏全部鼠标指针与波纹")
+    }
+
+    public func setStepViewMode(for stepID: UUID, mode: StepViewMode) {
+        guard let idx = captureCoordinator.steps.firstIndex(where: { $0.stepId == stepID }) else { return }
+        captureCoordinator.steps[idx].viewModeOverride = mode
+        rerenderStepAsync(at: idx, longStripDebounceMs: 120)
+        let stepNum = captureCoordinator.steps[idx].index
+        showToast(mode == .full ? "第 \(stepNum) 帧已切换为完整大屏" : "第 \(stepNum) 帧已切回智能特写")
+    }
+
+    public func setStepShowCursor(for stepID: UUID, show: Bool) {
+        guard let idx = captureCoordinator.steps.firstIndex(where: { $0.stepId == stepID }) else { return }
+        captureCoordinator.steps[idx].showCursorOverride = show
+        rerenderStepAsync(at: idx, longStripDebounceMs: 120)
+        let stepNum = captureCoordinator.steps[idx].index
+        showToast(show ? "第 \(stepNum) 帧已显示鼠标" : "第 \(stepNum) 帧已去掉鼠标")
     }
 
     // MARK: - AI Polish (Optional Async)

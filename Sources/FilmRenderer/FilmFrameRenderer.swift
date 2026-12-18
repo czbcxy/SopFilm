@@ -9,6 +9,8 @@ import ImageIO
 public struct FilmRenderOptions: Equatable, Sendable {
     public var theme: FilmThemeID
     public var aspectRatio: FilmAspectRatio
+    public var viewMode: StepViewMode
+    public var showCursor: Bool
     /// Pixel scale multiplier (`2.0` for crisp `@2x` output).
     public var scale: CGFloat
     /// Outer poster padding in logical points (`36pt` by specification).
@@ -21,6 +23,8 @@ public struct FilmRenderOptions: Equatable, Sendable {
     public init(
         theme: FilmThemeID = .darkroomSilver,
         aspectRatio: FilmAspectRatio = .ratio16x10,
+        viewMode: StepViewMode = .closeup,
+        showCursor: Bool = true,
         scale: CGFloat = 2.0,
         outerPaddingPt: CGFloat = 36.0,
         slateBarHeightPt: CGFloat = 64.0,
@@ -28,6 +32,8 @@ public struct FilmRenderOptions: Equatable, Sendable {
     ) {
         self.theme = theme
         self.aspectRatio = aspectRatio
+        self.viewMode = viewMode
+        self.showCursor = showCursor
         self.scale = scale
         self.outerPaddingPt = outerPaddingPt
         self.slateBarHeightPt = slateBarHeightPt
@@ -74,7 +80,8 @@ public final class FilmFrameRenderer: @unchecked Sendable {
         totalSteps: Int,
         options: FilmRenderOptions = FilmRenderOptions()
     ) -> CGImage? {
-        let framing = FramingEngine.computeFraming(for: step, aspectRatio: options.aspectRatio)
+        let effectiveViewMode = step.viewModeOverride ?? options.viewMode
+        let framing = FramingEngine.computeFraming(for: step, aspectRatio: options.aspectRatio, viewMode: effectiveViewMode)
         return renderFrameCard(step: step, totalSteps: totalSteps, framing: framing, options: options)
     }
 
@@ -151,12 +158,14 @@ public final class FilmFrameRenderer: @unchecked Sendable {
         // ============================================================
         // LAYER 3: Precision Focus Ring + Vector Cursor + Click Ripples + Corner Step Badge
         // ============================================================
+        let effectiveShowCursor = step.showCursorOverride ?? options.showCursor
         drawLayer3FocusAndCursor(
             in: ctx,
             viewportRect: localViewport,
             step: step,
             framing: framing,
-            palette: palette
+            palette: palette,
+            showCursor: effectiveShowCursor
         )
 
         // ============================================================
@@ -202,7 +211,8 @@ public final class FilmFrameRenderer: @unchecked Sendable {
         step: SOPStepEvent,
         options: FilmRenderOptions = FilmRenderOptions()
     ) -> CGImage? {
-        let framing = FramingEngine.computeFraming(for: step, aspectRatio: options.aspectRatio)
+        let effectiveViewMode = step.viewModeOverride ?? options.viewMode
+        let framing = FramingEngine.computeFraming(for: step, aspectRatio: options.aspectRatio, viewMode: effectiveViewMode)
         let vpPt = framing.viewportSizePt
         let widthPx = Int((vpPt.width * options.scale).rounded())
         let heightPx = Int((vpPt.height * options.scale).rounded())
@@ -454,7 +464,8 @@ public final class FilmFrameRenderer: @unchecked Sendable {
         viewportRect: CGRect,
         step: SOPStepEvent,
         framing: FramingResult,
-        palette: FilmThemePalette
+        palette: FilmThemePalette,
+        showCursor: Bool = true
     ) {
         let clipPath = CGPath(roundedRect: viewportRect, cornerWidth: 12, cornerHeight: 12, transform: nil)
         ctx.saveGState()
@@ -493,12 +504,14 @@ public final class FilmFrameRenderer: @unchecked Sendable {
             drawDragVectorArrow(from: framing.pointerInViewportPt, to: dragEnd, accent: palette.accent, in: ctx)
         }
 
-        // Dual concentric click ripples around pointer
-        let p = framing.pointerInViewportPt
-        drawClickRipples(at: p, gesture: step.gesture, accent: palette.accent, in: ctx)
+        if showCursor {
+            // Dual concentric click ripples around pointer
+            let p = framing.pointerInViewportPt
+            drawClickRipples(at: p, gesture: step.gesture, accent: palette.accent, in: ctx)
 
-        // High-precision vector macOS pointer arrow
-        drawVectorCursor(at: p, in: ctx)
+            // High-precision vector macOS pointer arrow
+            drawVectorCursor(at: p, in: ctx)
+        }
 
         // Crisp step index corner badge anchored near top-left of viewport (or target)
         drawStepCornerBadge(index: step.index, palette: palette, in: ctx)

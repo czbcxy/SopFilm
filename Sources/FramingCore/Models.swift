@@ -121,6 +121,21 @@ public struct SensitiveRegion: Identifiable, Codable, Equatable, Sendable {
     }
 }
 
+/// View framing mode for a step card (`closeup` smart crop vs `full` window overview).
+public enum StepViewMode: String, Codable, Sendable, CaseIterable, Identifiable {
+    case closeup
+    case full
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .closeup: return "智能特写"
+        case .full: return "完整大屏"
+        }
+    }
+}
+
 /// Unified SOP step data contract shared across CaptureEngine, FramingCore, FilmRenderer, and SopFilmApp.
 /// All geometric coordinates are normalized to `[0, 1]` relative to the top-left of `framePre`.
 public struct SOPStepEvent: Identifiable, Codable, Sendable {
@@ -149,6 +164,10 @@ public struct SOPStepEvent: Identifiable, Codable, Sendable {
     public var customTitle: String?
     /// Optional user-dragged framing focus override in `[0, 1]` `framePre` coordinates.
     public var customFocusNorm: CGPoint?
+    /// Optional per-step framing view mode override (`nil` inherits global setting).
+    public var viewModeOverride: StepViewMode?
+    /// Optional per-step cursor & ripple visibility override (`nil` inherits global setting).
+    public var showCursorOverride: Bool?
     /// Whether this step was flagged as a window-activation noise click.
     public var isActivationNoise: Bool
 
@@ -175,6 +194,8 @@ public struct SOPStepEvent: Identifiable, Codable, Sendable {
         case sensitiveRectsNorm
         case customTitle
         case customFocusNorm
+        case viewModeOverride
+        case showCursorOverride
         case isActivationNoise
     }
 
@@ -197,6 +218,8 @@ public struct SOPStepEvent: Identifiable, Codable, Sendable {
         sensitiveRectsNorm: [SensitiveRegion] = [],
         customTitle: String? = nil,
         customFocusNorm: CGPoint? = nil,
+        viewModeOverride: StepViewMode? = nil,
+        showCursorOverride: Bool? = nil,
         isActivationNoise: Bool = false,
         framePreImage: CGImage? = nil,
         framePostImage: CGImage? = nil
@@ -219,6 +242,8 @@ public struct SOPStepEvent: Identifiable, Codable, Sendable {
         self.sensitiveRectsNorm = sensitiveRectsNorm
         self.customTitle = customTitle
         self.customFocusNorm = customFocusNorm
+        self.viewModeOverride = viewModeOverride
+        self.showCursorOverride = showCursorOverride
         self.isActivationNoise = isActivationNoise
         self.framePreImage = framePreImage
         self.framePostImage = framePostImage

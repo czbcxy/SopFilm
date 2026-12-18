@@ -49,6 +49,7 @@ public struct ViewportSensitiveRegion: Identifiable, Equatable, Sendable {
 
 /// Complete deterministic output of smart local close-up framing.
 public struct FramingResult: Equatable, Sendable {
+    public var viewMode: StepViewMode
     public var aspectRatio: FilmAspectRatio
     public var viewportSizePt: CGSize
     public var cropRectNorm: CGRect
@@ -67,6 +68,7 @@ public struct FramingResult: Equatable, Sendable {
     public var bisectedSiblingCount: Int
 
     public init(
+        viewMode: StepViewMode = .closeup,
         aspectRatio: FilmAspectRatio,
         viewportSizePt: CGSize,
         cropRectNorm: CGRect,
@@ -82,6 +84,7 @@ public struct FramingResult: Equatable, Sendable {
         sensitiveRegionsInViewport: [ViewportSensitiveRegion],
         bisectedSiblingCount: Int
     ) {
+        self.viewMode = viewMode
         self.aspectRatio = aspectRatio
         self.viewportSizePt = viewportSizePt
         self.cropRectNorm = cropRectNorm
@@ -118,8 +121,10 @@ public enum FramingEngine {
     /// Computes the deterministic framing layout for an `SOPStepEvent`.
     public static func computeFraming(
         for event: SOPStepEvent,
-        aspectRatio: FilmAspectRatio = .ratio16x10
+        aspectRatio: FilmAspectRatio = .ratio16x10,
+        viewMode: StepViewMode? = nil
     ) -> FramingResult {
+        let effectiveViewMode = viewMode ?? event.viewModeOverride ?? .closeup
         let viewportSize = aspectRatio.viewportSizePt
         let targetAspect = aspectRatio.aspectRatioValue
         let frameSizePt = event.frameSizePt
@@ -184,7 +189,23 @@ public enum FramingEngine {
         let needsBackdropLetterbox: Bool
         let finalBisectedCount: Int
 
-        if winRectPt.width < minCropW || winRectPt.height < minCropH {
+        if effectiveViewMode == .full {
+            cropRectPt = winRectPt
+            let scaleX = viewportSize.width / max(winRectPt.width, 1)
+            let scaleY = viewportSize.height / max(winRectPt.height, 1)
+            let scale = min(scaleX, scaleY)
+            zoomFactor = scale
+            let drawnW = winRectPt.width * scale
+            let drawnH = winRectPt.height * scale
+            viewportContentRectPt = CGRect(
+                x: (viewportSize.width - drawnW) * 0.5,
+                y: (viewportSize.height - drawnH) * 0.5,
+                width: drawnW,
+                height: drawnH
+            )
+            needsBackdropLetterbox = abs(drawnW - viewportSize.width) > 0.5 || abs(drawnH - viewportSize.height) > 0.5
+            finalBisectedCount = 0
+        } else if winRectPt.width < minCropW || winRectPt.height < minCropH {
             // Source window is smaller than minimum crisp crop dimensions:
             // preserve complete source window and center on studio backdrop.
             cropRectPt = winRectPt
@@ -320,14 +341,16 @@ public enum FramingEngine {
             return ViewportSensitiveRegion(region: region, rectInViewportPt: clipped)
         }
 
-        // Radar PiP Minimap when cropArea / windowArea < 0.45.
-        let minimap = computeMinimap(
-            cropRectPt: cropRectPt,
-            windowRectPt: winRectPt,
-            viewportSize: viewportSize,
-            targetInViewport: targetInViewport,
-            needsBackdropLetterbox: needsBackdropLetterbox
-        )
+        // Radar PiP Minimap when cropArea / windowArea < 0.45 (skipped in full-screen overview mode).
+        let minimap = effectiveViewMode == .full
+            ? nil
+            : computeMinimap(
+                cropRectPt: cropRectPt,
+                windowRectPt: winRectPt,
+                viewportSize: viewportSize,
+                targetInViewport: targetInViewport,
+                needsBackdropLetterbox: needsBackdropLetterbox
+            )
 
         let cropRectNorm = CoordinateNormalizer.normalizeLogicalRect(
             cropRectPt,
@@ -336,6 +359,7 @@ public enum FramingEngine {
         )
 
         return FramingResult(
+            viewMode: effectiveViewMode,
             aspectRatio: aspectRatio,
             viewportSizePt: viewportSize,
             cropRectNorm: cropRectNorm,

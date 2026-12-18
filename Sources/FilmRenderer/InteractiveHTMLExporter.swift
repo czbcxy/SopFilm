@@ -52,7 +52,8 @@ public final class InteractiveHTMLExporter: @unchecked Sendable {
         for (idx, rawStep) in steps.enumerated() {
             var step = rawStep
             step.index = idx + 1
-            let framing = FramingEngine.computeFraming(for: step, aspectRatio: options.aspectRatio)
+            let effectiveViewMode = step.viewModeOverride ?? options.viewMode
+            let framing = FramingEngine.computeFraming(for: step, aspectRatio: options.aspectRatio, viewMode: effectiveViewMode)
 
             let frameDataURI: String
             if let rendered = frameRenderer.renderFrameCard(

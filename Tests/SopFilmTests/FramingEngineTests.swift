@@ -371,4 +371,30 @@ final class FramingEngineTests: XCTestCase {
         XCTAssertEqual(ordered[0].semantics.rawLabel, "条目")
         XCTAssertEqual(ordered[1].semantics.rawLabel, "下一步")
     }
+
+    func testFullScreenViewModeDisablesMinimapAndPreservesWindowBounds() {
+        let win = CGRect(x: 40, y: 40, width: 1200, height: 750)
+        let target = CGRect(x: 920, y: 120, width: 140, height: 38)
+        let event = makeEvent(
+            windowPt: win,
+            targetPt: target,
+            pointerPt: CGPoint(x: 990, y: 139),
+            source: .ax,
+            role: "AXButton",
+            label: "新建"
+        )
+
+        let fullByArg = FramingEngine.computeFraming(for: event, aspectRatio: .ratio16x10, viewMode: .full)
+        XCTAssertEqual(fullByArg.viewMode, .full)
+        XCTAssertNil(fullByArg.minimap)
+        XCTAssertEqual(fullByArg.cropRectPt, fullByArg.windowRectPt)
+        XCTAssertGreaterThan(fullByArg.targetRectInViewportPt.width, 0)
+
+        var stepOverride = event
+        stepOverride.viewModeOverride = .full
+        let fullByStep = FramingEngine.computeFraming(for: stepOverride, aspectRatio: .ratio4x3)
+        XCTAssertEqual(fullByStep.viewMode, .full)
+        XCTAssertNil(fullByStep.minimap)
+        XCTAssertTrue(fullByStep.needsBackdropLetterbox)
+    }
 }

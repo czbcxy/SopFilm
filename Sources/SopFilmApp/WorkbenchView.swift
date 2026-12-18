@@ -10,6 +10,7 @@ public struct WorkbenchView: View {
 
     @State private var lastDragTranslation: CGSize = .zero
     @State private var showReplaceWithDemoConfirm: Bool = false
+    @State private var isHoveringMinimapHotspot: Bool = false
 
     public init(viewModel: WorkbenchViewModel) {
         self.viewModel = viewModel
@@ -216,6 +217,8 @@ public struct WorkbenchView: View {
                 themePillsBar
                 Divider().frame(height: 18)
                 aspectRatioPicker
+                globalViewModePicker
+                globalCursorToggleButton
                 Spacer(minLength: 8)
                 previewModePicker
             }
@@ -224,8 +227,10 @@ public struct WorkbenchView: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     themePillsBar
                 }
-                HStack(spacing: 10) {
+                HStack(spacing: 8) {
                     aspectRatioPicker
+                    globalViewModePicker
+                    globalCursorToggleButton
                     Spacer(minLength: 8)
                     previewModePicker
                 }
@@ -275,6 +280,47 @@ public struct WorkbenchView: View {
         .frame(width: 108)
         .fixedSize(horizontal: true, vertical: false)
         .help("切换胶片单帧画幅比例")
+    }
+
+    private var globalViewModePicker: some View {
+        Picker(
+            "",
+            selection: Binding(
+                get: { viewModel.selectedViewMode },
+                set: { viewModel.setGlobalViewMode($0) }
+            )
+        ) {
+            Text("智能特写").tag(StepViewMode.closeup)
+            Text("仅显示大屏").tag(StepViewMode.full)
+        }
+        .labelsHidden()
+        .pickerStyle(.segmented)
+        .frame(width: 156)
+        .fixedSize(horizontal: true, vertical: false)
+        .help("全局切换「智能特写」或「仅显示完整大屏」")
+    }
+
+    private var globalCursorToggleButton: some View {
+        Button(action: { viewModel.toggleGlobalShowCursor() }) {
+            Label(
+                viewModel.showCursor ? "显示鼠标" : "已隐藏鼠标",
+                systemImage: viewModel.showCursor ? "cursorarrow" : "cursorarrow.slash"
+            )
+            .font(.system(size: 11.5, weight: .medium))
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(
+                viewModel.showCursor ? Color.accentColor.opacity(0.16) : Color.secondary.opacity(0.12),
+                in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .stroke(viewModel.showCursor ? Color.accentColor : Color.secondary.opacity(0.3), lineWidth: 1)
+            )
+        }
+        .buttonStyle(.plain)
+        .fixedSize(horizontal: true, vertical: false)
+        .help("一键切换所有帧是否显示鼠标指针与点击波纹")
     }
 
     private var previewModePicker: some View {
@@ -516,13 +562,22 @@ public struct WorkbenchView: View {
     }
 
     private func singleStepInteractivePreview(step: SOPStepEvent) -> some View {
-        VStack(spacing: 10) {
+        let effectiveMode = viewModel.effectiveViewMode(for: step)
+        let cursorVisible = viewModel.effectiveShowCursor(for: step)
+        let framing = viewModel.selectedFraming
+
+        return VStack(spacing: 10) {
             HStack {
-                Label("拖动画面可微调特写裁剪焦点", systemImage: "hand.draw")
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(.secondary)
+                Label(
+                    effectiveMode == .full
+                        ? "完整大屏全景预览 · 可点击左上角按钮切回特写或去掉鼠标"
+                        : "拖动画面可微调特写裁剪焦点 · 点击左下角小地图可切换大屏",
+                    systemImage: effectiveMode == .full ? "rectangle.inset.filled" : "hand.draw"
+                )
+                .font(.system(size: 11.5))
+                .foregroundStyle(.secondary)
                 Spacer()
-                if step.customFocusNorm != nil {
+                if effectiveMode == .closeup, step.customFocusNorm != nil {
                     Button("恢复智能焦点") {
                         viewModel.resetFocus(for: step.stepId)
                     }
@@ -546,24 +601,111 @@ public struct WorkbenchView: View {
                     }()
 
                     ZStack {
-                        Image(decorative: rendered, scale: 2.0)
-                            .resizable()
-                            .aspectRatio(contentMode: .fit)
-                            .frame(width: displaySize.width, height: displaySize.height)
-                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                            .shadow(color: Color.black.opacity(0.22), radius: 16, y: 8)
-                            .gesture(
-                                DragGesture(minimumDistance: 3)
-                                    .onChanged { value in
-                                        let dx = (value.translation.width - lastDragTranslation.width) / max(displaySize.width, 1)
-                                        let dy = (value.translation.height - lastDragTranslation.height) / max(displaySize.height, 1)
-                                        lastDragTranslation = value.translation
-                                        viewModel.nudgeFocus(for: step.stepId, deltaViewportNorm: CGSize(width: dx, height: dy))
+                        ZStack(alignment: .topLeading) {
+                            Image(decorative: rendered, scale: 2.0)
+                                .resizable()
+                                .aspectRatio(contentMode: .fit)
+                                .frame(width: displaySize.width, height: displaySize.height)
+                                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                .shadow(color: Color.black.opacity(0.22), radius: 16, y: 8)
+                                .gesture(
+                                    DragGesture(minimumDistance: 3)
+                                        .onChanged { value in
+                                            guard effectiveMode == .closeup else { return }
+                                            let dx = (value.translation.width - lastDragTranslation.width) / max(displaySize.width, 1)
+                                            let dy = (value.translation.height - lastDragTranslation.height) / max(displaySize.height, 1)
+                                            lastDragTranslation = value.translation
+                                            viewModel.nudgeFocus(for: step.stepId, deltaViewportNorm: CGSize(width: dx, height: dy))
+                                        }
+                                        .onEnded { _ in
+                                            lastDragTranslation = .zero
+                                        }
+                                )
+
+                            if effectiveMode == .full {
+                                HStack(spacing: 8) {
+                                    Button(action: {
+                                        viewModel.setStepViewMode(for: step.stepId, mode: .closeup)
+                                    }) {
+                                        Text("完整大屏 · 切回特写")
+                                            .font(.system(size: 11.5, weight: .semibold))
+                                            .foregroundStyle(Color.yellow)
+                                            .padding(.horizontal, 10)
+                                            .padding(.vertical, 5)
+                                            .background(Color.black.opacity(0.78), in: Capsule())
+                                            .overlay(Capsule().stroke(Color.yellow.opacity(0.55), lineWidth: 1))
                                     }
-                                    .onEnded { _ in
-                                        lastDragTranslation = .zero
+                                    .buttonStyle(.plain)
+
+                                    Button(action: {
+                                        viewModel.setStepShowCursor(for: step.stepId, show: !cursorVisible)
+                                    }) {
+                                        Text(cursorVisible ? "去掉鼠标" : "已去掉鼠标 · 恢复")
+                                            .font(.system(size: 11.5, weight: .semibold))
+                                            .foregroundStyle(cursorVisible ? .white : Color.yellow)
+                                            .padding(.horizontal, 10)
+                                            .padding(.vertical, 5)
+                                            .background(Color.black.opacity(0.78), in: Capsule())
+                                            .overlay(
+                                                Capsule().stroke(
+                                                    cursorVisible ? Color.white.opacity(0.35) : Color.yellow.opacity(0.55),
+                                                    lineWidth: 1
+                                                )
+                                            )
                                     }
-                            )
+                                    .buttonStyle(.plain)
+                                }
+                                .padding(12)
+                            } else if let minimap = framing?.minimap {
+                                let opts = viewModel.renderOptions
+                                let cardPt = opts.cardSizePt
+                                let pad = opts.outerPaddingPt
+                                let box = minimap.rectInViewportPt
+                                let scaleX = displaySize.width / max(cardPt.width, 1)
+                                let scaleY = displaySize.height / max(cardPt.height, 1)
+                                let hotX = (pad + box.minX) * scaleX
+                                let hotY = (pad + box.minY) * scaleY
+                                let hotW = box.width * scaleX
+                                let hotH = box.height * scaleY
+
+                                Button(action: {
+                                    isHoveringMinimapHotspot = false
+                                    viewModel.setStepViewMode(for: step.stepId, mode: .full)
+                                }) {
+                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                        .fill(isHoveringMinimapHotspot ? Color.yellow.opacity(0.16) : Color.clear)
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                                .stroke(isHoveringMinimapHotspot ? Color.yellow : Color.clear, lineWidth: 2)
+                                        )
+                                        .overlay(alignment: .top) {
+                                            if isHoveringMinimapHotspot {
+                                                Text("点击切换显示大屏")
+                                                    .font(.system(size: 10.5, weight: .semibold))
+                                                    .foregroundStyle(Color.yellow)
+                                                    .padding(.horizontal, 7)
+                                                    .padding(.vertical, 3)
+                                                    .background(Color.black.opacity(0.86), in: RoundedRectangle(cornerRadius: 5))
+                                                    .offset(y: -26)
+                                                    .fixedSize()
+                                            }
+                                        }
+                                }
+                                .buttonStyle(.plain)
+                                .frame(width: hotW, height: hotH)
+                                .offset(x: hotX, y: hotY)
+                                .onHover { hovering in
+                                    isHoveringMinimapHotspot = hovering
+                                    if hovering {
+                                        NSCursor.pointingHand.push()
+                                    } else {
+                                        NSCursor.pop()
+                                    }
+                                }
+                                .help("点击切换显示完整大屏")
+                            }
+                        }
+                        .frame(width: displaySize.width, height: displaySize.height)
                     }
                     .frame(width: geo.size.width, height: geo.size.height)
                 }
@@ -676,26 +818,66 @@ public struct WorkbenchView: View {
                         .textFieldStyle(.roundedBorder)
                     }
 
-                    // Framing Diagnostics
+                    // Framing Diagnostics & View Controls
                     if let framing = viewModel.selectedFraming {
+                        let effectiveMode = viewModel.effectiveViewMode(for: step)
+                        let cursorVisible = viewModel.effectiveShowCursor(for: step)
                         VStack(alignment: .leading, spacing: 8) {
-                            Text("智能特写构图")
+                            Text("视角与构图")
                                 .font(.system(size: 11.5, weight: .semibold))
                                 .foregroundStyle(.secondary)
 
+                            Picker(
+                                "",
+                                selection: Binding(
+                                    get: { effectiveMode },
+                                    set: { viewModel.setStepViewMode(for: step.stepId, mode: $0) }
+                                )
+                            ) {
+                                Text("智能特写").tag(StepViewMode.closeup)
+                                Text("完整大屏").tag(StepViewMode.full)
+                            }
+                            .labelsHidden()
+                            .pickerStyle(.segmented)
+
+                            Toggle(isOn: Binding(
+                                get: { cursorVisible },
+                                set: { viewModel.setStepShowCursor(for: step.stepId, show: $0) }
+                            )) {
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text("显示鼠标指针与波纹")
+                                        .font(.system(size: 12, weight: .medium))
+                                    Text("大屏视图可关闭以避免遮挡小控件")
+                                        .font(.system(size: 10.5))
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                            .toggleStyle(.switch)
+                            .controlSize(.small)
+
+                            Divider()
+
                             LabeledContent("放大倍率") {
-                                Text(String(format: "%.2fx (上限 1.60x)", framing.zoomFactor))
-                                    .font(.system(size: 11.5, design: .monospaced))
+                                Text(
+                                    effectiveMode == .full
+                                        ? "完整大屏（全景）"
+                                        : String(format: "%.2fx (上限 1.60x)", framing.zoomFactor)
+                                )
+                                .font(.system(size: 11.5, design: .monospaced))
                             }
                             LabeledContent("目标拾取") {
                                 Text(step.targetRectNorm.source.displayBadge)
                                     .font(.system(size: 11.5))
                             }
                             LabeledContent("雷达小地图") {
-                                Text(framing.minimap.map { cornerLabel($0.corner) } ?? "全景无需开启")
-                                    .font(.system(size: 11.5))
+                                Text(
+                                    effectiveMode == .full
+                                        ? "大屏全景无需"
+                                        : (framing.minimap.map { cornerLabel($0.corner) } ?? "全景无需开启")
+                                )
+                                .font(.system(size: 11.5))
                             }
-                            if step.customFocusNorm != nil {
+                            if effectiveMode == .closeup, step.customFocusNorm != nil {
                                 Button("重置为自动构图焦点") {
                                     viewModel.resetFocus(for: step.stepId)
                                 }
