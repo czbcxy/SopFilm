@@ -136,12 +136,16 @@ public final class FilmFrameRenderer: @unchecked Sendable {
         ctx.translateBy(x: viewportRect.minX, y: viewportRect.minY)
         let localViewport = CGRect(origin: .zero, size: viewportRect.size)
 
+        let effectiveShowCursor = step.showCursorOverride ?? options.showCursor
+        let isCleanFullScreen = (framing.viewMode == .full && !effectiveShowCursor)
+
         drawLayer2Viewport(
             in: ctx,
             viewportRect: localViewport,
             sourceImage: sourceImage,
             framing: framing,
-            palette: palette
+            palette: palette,
+            skipVignette: isCleanFullScreen
         )
 
         // ============================================================
@@ -158,15 +162,16 @@ public final class FilmFrameRenderer: @unchecked Sendable {
         // ============================================================
         // LAYER 3: Precision Focus Ring + Vector Cursor + Click Ripples + Corner Step Badge
         // ============================================================
-        let effectiveShowCursor = step.showCursorOverride ?? options.showCursor
-        drawLayer3FocusAndCursor(
-            in: ctx,
-            viewportRect: localViewport,
-            step: step,
-            framing: framing,
-            palette: palette,
-            showCursor: effectiveShowCursor
-        )
+        if !isCleanFullScreen {
+            drawLayer3FocusAndCursor(
+                in: ctx,
+                viewportRect: localViewport,
+                step: step,
+                framing: framing,
+                palette: palette,
+                showCursor: effectiveShowCursor
+            )
+        }
 
         // ============================================================
         // LAYER 4 (Radar PiP Minimap in optimal corner)
@@ -363,7 +368,8 @@ public final class FilmFrameRenderer: @unchecked Sendable {
         viewportRect: CGRect,
         sourceImage: CGImage?,
         framing: FramingResult,
-        palette: FilmThemePalette
+        palette: FilmThemePalette,
+        skipVignette: Bool = false
     ) {
         let clipPath = CGPath(roundedRect: viewportRect, cornerWidth: 12, cornerHeight: 12, transform: nil)
         ctx.saveGState()
@@ -410,37 +416,39 @@ public final class FilmFrameRenderer: @unchecked Sendable {
             }
         }
 
-        // Subtle 14% radial spotlight vignette outside `targetRect.insetBy(dx: -20, dy: -20)`.
-        let expandedTarget = framing.targetRectInViewportPt.insetBy(dx: -20, dy: -20)
-        let center = CGPoint(x: expandedTarget.midX, y: expandedTarget.midY)
-        let innerRadius = max(hypot(expandedTarget.width * 0.5, expandedTarget.height * 0.5), 44)
-        let maxCornerDist = max(
-            hypot(center.x, center.y),
-            max(
-                hypot(viewportRect.width - center.x, center.y),
+        if !skipVignette {
+            // Subtle 14% radial spotlight vignette outside `targetRect.insetBy(dx: -20, dy: -20)`.
+            let expandedTarget = framing.targetRectInViewportPt.insetBy(dx: -20, dy: -20)
+            let center = CGPoint(x: expandedTarget.midX, y: expandedTarget.midY)
+            let innerRadius = max(hypot(expandedTarget.width * 0.5, expandedTarget.height * 0.5), 44)
+            let maxCornerDist = max(
+                hypot(center.x, center.y),
                 max(
-                    hypot(center.x, viewportRect.height - center.y),
-                    hypot(viewportRect.width - center.x, viewportRect.height - center.y)
+                    hypot(viewportRect.width - center.x, center.y),
+                    max(
+                        hypot(center.x, viewportRect.height - center.y),
+                        hypot(viewportRect.width - center.x, viewportRect.height - center.y)
+                    )
                 )
             )
-        )
-        let outerRadius = max(maxCornerDist, innerRadius + 80)
+            let outerRadius = max(maxCornerDist, innerRadius + 80)
 
-        let vignetteColors = [
-            RGBAColor(0, 0, 0, 0.0).cgColor,
-            RGBAColor(0, 0, 0, 0.0).cgColor,
-            RGBAColor(0, 0, 0, 0.14).cgColor
-        ] as CFArray
-        let colorSpace = CGColorSpaceCreateDeviceRGB()
-        if let radial = CGGradient(colorsSpace: colorSpace, colors: vignetteColors, locations: [0.0, 0.15, 1.0]) {
-            ctx.drawRadialGradient(
-                radial,
-                startCenter: center,
-                startRadius: innerRadius,
-                endCenter: center,
-                endRadius: outerRadius,
-                options: [.drawsAfterEndLocation]
-            )
+            let vignetteColors = [
+                RGBAColor(0, 0, 0, 0.0).cgColor,
+                RGBAColor(0, 0, 0, 0.0).cgColor,
+                RGBAColor(0, 0, 0, 0.14).cgColor
+            ] as CFArray
+            let colorSpace = CGColorSpaceCreateDeviceRGB()
+            if let radial = CGGradient(colorsSpace: colorSpace, colors: vignetteColors, locations: [0.0, 0.15, 1.0]) {
+                ctx.drawRadialGradient(
+                    radial,
+                    startCenter: center,
+                    startRadius: innerRadius,
+                    endCenter: center,
+                    endRadius: outerRadius,
+                    options: [.drawsAfterEndLocation]
+                )
+            }
         }
 
         ctx.restoreGState()

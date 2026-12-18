@@ -371,7 +371,7 @@ function drawLayer1BackingBoard(ctx, cardPt, viewportRect, palette, createCanvas
   ctx.restore();
 }
 
-function drawLayer2Viewport(ctx, viewportRect, sourceImg, framing, palette) {
+function drawLayer2Viewport(ctx, viewportRect, sourceImg, framing, palette, skipVignette = false) {
   ctx.save();
   roundedRectPath(ctx, 0, 0, viewportRect.width, viewportRect.height, 12);
   ctx.clip();
@@ -411,24 +411,26 @@ function drawLayer2Viewport(ctx, viewportRect, sourceImg, framing, palette) {
     ctx.restore();
   }
 
-  // Subtle 14% radial spotlight vignette outside target
-  const t = framing.targetRectInViewportPt;
-  const cx = t.x + t.width * 0.5;
-  const cy = t.y + t.height * 0.5;
-  const innerR = Math.max(Math.hypot((t.width + 40) * 0.5, (t.height + 40) * 0.5), 44);
-  const maxCorner = Math.max(
-    Math.hypot(cx, cy),
-    Math.hypot(viewportRect.width - cx, cy),
-    Math.hypot(cx, viewportRect.height - cy),
-    Math.hypot(viewportRect.width - cx, viewportRect.height - cy)
-  );
-  const outerR = Math.max(maxCorner, innerR + 80);
-  const vignette = ctx.createRadialGradient(cx, cy, innerR, cx, cy, outerR);
-  vignette.addColorStop(0, 'rgba(0, 0, 0, 0)');
-  vignette.addColorStop(0.15, 'rgba(0, 0, 0, 0)');
-  vignette.addColorStop(1, 'rgba(0, 0, 0, 0.14)');
-  ctx.fillStyle = vignette;
-  ctx.fillRect(0, 0, viewportRect.width, viewportRect.height);
+  if (!skipVignette) {
+    // Subtle 14% radial spotlight vignette outside target
+    const t = framing.targetRectInViewportPt;
+    const cx = t.x + t.width * 0.5;
+    const cy = t.y + t.height * 0.5;
+    const innerR = Math.max(Math.hypot((t.width + 40) * 0.5, (t.height + 40) * 0.5), 44);
+    const maxCorner = Math.max(
+      Math.hypot(cx, cy),
+      Math.hypot(viewportRect.width - cx, cy),
+      Math.hypot(cx, viewportRect.height - cy),
+      Math.hypot(viewportRect.width - cx, viewportRect.height - cy)
+    );
+    const outerR = Math.max(maxCorner, innerR + 80);
+    const vignette = ctx.createRadialGradient(cx, cy, innerR, cx, cy, outerR);
+    vignette.addColorStop(0, 'rgba(0, 0, 0, 0)');
+    vignette.addColorStop(0.15, 'rgba(0, 0, 0, 0)');
+    vignette.addColorStop(1, 'rgba(0, 0, 0, 0.14)');
+    ctx.fillStyle = vignette;
+    ctx.fillRect(0, 0, viewportRect.width, viewportRect.height);
+  }
 
   ctx.restore();
 }
@@ -797,9 +799,12 @@ export async function renderFrameCard(step, totalSteps, options = {}, { createCa
   const localViewport = makeRect(0, 0, viewportRect.width, viewportRect.height);
 
   const effectiveShowCursor = typeof step.showCursor === 'boolean' ? step.showCursor : opt.showCursor !== false;
-  drawLayer2Viewport(ctx, localViewport, sourceImg, framing, palette);
+  const isCleanFullScreen = framing.viewMode === 'full' && !effectiveShowCursor;
+  drawLayer2Viewport(ctx, localViewport, sourceImg, framing, palette, isCleanFullScreen);
   drawPrivacyMasks(ctx, localViewport, sourceImg, framing, palette, createCanvas);
-  drawLayer3FocusAndCursor(ctx, localViewport, step, framing, palette, effectiveShowCursor);
+  if (!isCleanFullScreen) {
+    drawLayer3FocusAndCursor(ctx, localViewport, step, framing, palette, effectiveShowCursor);
+  }
 
   if (framing.minimap) {
     drawRadarMinimap(ctx, framing.minimap, sourceImg, step, palette);
