@@ -143,6 +143,7 @@ export const DEFAULT_RENDER_OPTIONS = {
   aspectRatio: '16:10',
   viewMode: 'closeup',
   showCursor: true,
+  showWindowChrome: true,
   scale: 2.0,
   outerPaddingPt: 36.0,
   slateBarHeightPt: 64.0,
@@ -506,7 +507,7 @@ function drawPrivacyMasks(ctx, viewportRect, sourceImg, framing, palette, create
   ctx.restore();
 }
 
-function drawLayer3FocusAndCursor(ctx, viewportRect, step, framing, palette, showCursor = true) {
+function drawLayer3FocusAndCursor(ctx, viewportRect, step, framing, palette, showCursor = true, chromeOffsetPt = 0) {
   ctx.save();
   roundedRectPath(ctx, 0, 0, viewportRect.width, viewportRect.height, 12);
   ctx.clip();
@@ -601,8 +602,8 @@ function drawLayer3FocusAndCursor(ctx, viewportRect, step, framing, palette, sho
     ctx.restore();
   }
 
-  // Top-left step index badge
-  const badgeRect = makeRect(14, 14, 34, 24);
+  // Top-left step index badge (shifted below window chrome when enabled)
+  const badgeRect = makeRect(14, 14 + chromeOffsetPt, 34, 24);
   ctx.save();
   ctx.shadowColor = 'rgba(0, 0, 0, 0.35)';
   ctx.shadowBlur = 6;
@@ -672,6 +673,64 @@ function drawRadarMinimap(ctx, minimap, sourceImg, step, palette) {
   ctx.lineWidth = 1.0;
   roundedRectPath(ctx, box.x, box.y, box.width, box.height, 8);
   ctx.stroke();
+  ctx.restore();
+}
+
+function resolveChromeAddress(step) {
+  const rawUrl = step.windowContext?.url || '';
+  if (rawUrl) {
+    try {
+      const parsed = new URL(rawUrl);
+      const path = parsed.pathname === '/' ? '' : parsed.pathname;
+      return `${parsed.host}${path}`.slice(0, 48);
+    } catch {
+      // Fallback to windowTitle/appName
+    }
+  }
+  const title = step.windowContext?.windowTitle || step.windowContext?.appName || 'app.sopfilm.local';
+  return String(title).slice(0, 42);
+}
+
+function drawWindowChrome(ctx, viewportRect, step) {
+  const chromeH = 26;
+  ctx.save();
+  roundedRectPath(ctx, 0, 0, viewportRect.width, viewportRect.height, 12);
+  ctx.clip();
+
+  // Minimalist macOS light window bar
+  ctx.fillStyle = '#F1F5F9';
+  ctx.fillRect(0, 0, viewportRect.width, chromeH);
+  ctx.fillStyle = '#E2E8F0';
+  ctx.fillRect(0, chromeH - 1, viewportRect.width, 1);
+
+  // Traffic lights
+  const lights = ['#FF5F56', '#FFBD2E', '#27C93F'];
+  lights.forEach((color, idx) => {
+    ctx.beginPath();
+    ctx.arc(16 + idx * 14, chromeH * 0.5, 4.2, 0, Math.PI * 2);
+    ctx.fillStyle = color;
+    ctx.fill();
+  });
+
+  // Centered URL / title pill
+  const label = resolveChromeAddress(step);
+  ctx.font = `500 9.5px ${MONO_FONT}`;
+  const textW = Math.min(280, Math.max(120, ctx.measureText(label).width + 28));
+  const pillRect = makeRect((viewportRect.width - textW) * 0.5, 4.5, textW, chromeH - 9);
+  ctx.fillStyle = '#FFFFFF';
+  ctx.strokeStyle = '#E2E8F0';
+  ctx.lineWidth = 1;
+  roundedRectPath(ctx, pillRect.x, pillRect.y, pillRect.width, pillRect.height, 5);
+  ctx.fill();
+  ctx.stroke();
+
+  drawCenteredText(ctx, truncateText(ctx, label, textW - 14), pillRect, {
+    size: 9.5,
+    weight: '500',
+    color: '#64748B',
+    monospace: true,
+  });
+
   ctx.restore();
 }
 
@@ -799,11 +858,15 @@ export async function renderFrameCard(step, totalSteps, options = {}, { createCa
   const localViewport = makeRect(0, 0, viewportRect.width, viewportRect.height);
 
   const effectiveShowCursor = typeof step.showCursor === 'boolean' ? step.showCursor : opt.showCursor !== false;
+  const effectiveShowChrome = typeof step.showWindowChrome === 'boolean' ? step.showWindowChrome : opt.showWindowChrome !== false;
   const isCleanFullScreen = framing.viewMode === 'full' && !effectiveShowCursor;
   drawLayer2Viewport(ctx, localViewport, sourceImg, framing, palette, isCleanFullScreen);
   drawPrivacyMasks(ctx, localViewport, sourceImg, framing, palette, createCanvas);
+  if (effectiveShowChrome) {
+    drawWindowChrome(ctx, localViewport, step);
+  }
   if (!isCleanFullScreen) {
-    drawLayer3FocusAndCursor(ctx, localViewport, step, framing, palette, effectiveShowCursor);
+    drawLayer3FocusAndCursor(ctx, localViewport, step, framing, palette, effectiveShowCursor, effectiveShowChrome ? 26 : 0);
   }
 
   if (framing.minimap) {

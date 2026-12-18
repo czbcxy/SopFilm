@@ -11,6 +11,7 @@ public struct FilmRenderOptions: Equatable, Sendable {
     public var aspectRatio: FilmAspectRatio
     public var viewMode: StepViewMode
     public var showCursor: Bool
+    public var showWindowChrome: Bool
     /// Pixel scale multiplier (`2.0` for crisp `@2x` output).
     public var scale: CGFloat
     /// Outer poster padding in logical points (`36pt` by specification).
@@ -25,6 +26,7 @@ public struct FilmRenderOptions: Equatable, Sendable {
         aspectRatio: FilmAspectRatio = .ratio16x10,
         viewMode: StepViewMode = .closeup,
         showCursor: Bool = true,
+        showWindowChrome: Bool = true,
         scale: CGFloat = 2.0,
         outerPaddingPt: CGFloat = 36.0,
         slateBarHeightPt: CGFloat = 64.0,
@@ -34,6 +36,7 @@ public struct FilmRenderOptions: Equatable, Sendable {
         self.aspectRatio = aspectRatio
         self.viewMode = viewMode
         self.showCursor = showCursor
+        self.showWindowChrome = showWindowChrome
         self.scale = scale
         self.outerPaddingPt = outerPaddingPt
         self.slateBarHeightPt = slateBarHeightPt
@@ -137,6 +140,7 @@ public final class FilmFrameRenderer: @unchecked Sendable {
         let localViewport = CGRect(origin: .zero, size: viewportRect.size)
 
         let effectiveShowCursor = step.showCursorOverride ?? options.showCursor
+        let effectiveShowChrome = options.showWindowChrome
         let isCleanFullScreen = (framing.viewMode == .full && !effectiveShowCursor)
 
         drawLayer2Viewport(
@@ -159,6 +163,10 @@ public final class FilmFrameRenderer: @unchecked Sendable {
             palette: palette
         )
 
+        if effectiveShowChrome {
+            drawWindowChrome(in: ctx, viewportRect: localViewport, step: step)
+        }
+
         // ============================================================
         // LAYER 3: Precision Focus Ring + Vector Cursor + Click Ripples + Corner Step Badge
         // ============================================================
@@ -169,7 +177,8 @@ public final class FilmFrameRenderer: @unchecked Sendable {
                 step: step,
                 framing: framing,
                 palette: palette,
-                showCursor: effectiveShowCursor
+                showCursor: effectiveShowCursor,
+                chromeOffsetPt: effectiveShowChrome ? 26 : 0
             )
         }
 
@@ -454,6 +463,53 @@ public final class FilmFrameRenderer: @unchecked Sendable {
         ctx.restoreGState()
     }
 
+    private func drawWindowChrome(in ctx: CGContext, viewportRect: CGRect, step: SOPStepEvent) {
+        let chromeH: CGFloat = 26
+        let clipPath = CGPath(roundedRect: viewportRect, cornerWidth: 12, cornerHeight: 12, transform: nil)
+        ctx.saveGState()
+        ctx.addPath(clipPath)
+        ctx.clip()
+
+        ctx.setFillColor(RGBAColor(0.945, 0.961, 0.976, 1.0).cgColor)
+        ctx.fill(CGRect(x: 0, y: 0, width: viewportRect.width, height: chromeH))
+        ctx.setFillColor(RGBAColor(0.886, 0.910, 0.941, 1.0).cgColor)
+        ctx.fill(CGRect(x: 0, y: chromeH - 1, width: viewportRect.width, height: 1))
+
+        let lightColors = [
+            RGBAColor(1.0, 0.373, 0.337, 1.0),
+            RGBAColor(1.0, 0.741, 0.180, 1.0),
+            RGBAColor(0.153, 0.788, 0.247, 1.0)
+        ]
+        for (idx, color) in lightColors.enumerated() {
+            let cx = 16.0 + CGFloat(idx) * 14.0
+            let cy = chromeH * 0.5
+            ctx.setFillColor(color.cgColor)
+            ctx.fillEllipse(in: CGRect(x: cx - 4.2, y: cy - 4.2, width: 8.4, height: 8.4))
+        }
+
+        let rawLabel = step.windowContext.windowTitle.isEmpty ? step.windowContext.appName : step.windowContext.windowTitle
+        let label = rawLabel.isEmpty ? "SopFilm Studio" : String(rawLabel.prefix(40))
+        let pillW = min(280.0, max(120.0, CGFloat(label.count) * 6.8 + 28.0))
+        let pillRect = CGRect(x: (viewportRect.width - pillW) * 0.5, y: 4.5, width: pillW, height: chromeH - 9)
+        let pillPath = CGPath(roundedRect: pillRect, cornerWidth: 5, cornerHeight: 5, transform: nil)
+        ctx.setFillColor(RGBAColor(1, 1, 1, 1).cgColor)
+        ctx.setStrokeColor(RGBAColor(0.886, 0.910, 0.941, 1.0).cgColor)
+        ctx.setLineWidth(1.0)
+        ctx.addPath(pillPath)
+        ctx.drawPath(using: .fillStroke)
+
+        drawCenteredText(
+            label,
+            in: pillRect.insetBy(dx: 6, dy: 0),
+            size: 9.5,
+            weight: .medium,
+            color: RGBAColor(0.392, 0.455, 0.545, 1.0).cgColor,
+            monospace: true,
+            in: ctx
+        )
+        ctx.restoreGState()
+    }
+
     private func drawViewportInnerRim(in ctx: CGContext, viewportRect: CGRect, palette: FilmThemePalette) {
         let insetRect = viewportRect.insetBy(dx: 0.5, dy: 0.5)
         let path = CGPath(roundedRect: insetRect, cornerWidth: 11.5, cornerHeight: 11.5, transform: nil)
@@ -473,7 +529,8 @@ public final class FilmFrameRenderer: @unchecked Sendable {
         step: SOPStepEvent,
         framing: FramingResult,
         palette: FilmThemePalette,
-        showCursor: Bool = true
+        showCursor: Bool = true,
+        chromeOffsetPt: CGFloat = 0
     ) {
         let clipPath = CGPath(roundedRect: viewportRect, cornerWidth: 12, cornerHeight: 12, transform: nil)
         ctx.saveGState()
@@ -521,8 +578,8 @@ public final class FilmFrameRenderer: @unchecked Sendable {
             drawVectorCursor(at: p, in: ctx)
         }
 
-        // Crisp step index corner badge anchored near top-left of viewport (or target)
-        drawStepCornerBadge(index: step.index, palette: palette, in: ctx)
+        // Crisp step index corner badge anchored near top-left of viewport (shifted below chrome if enabled)
+        drawStepCornerBadge(index: step.index, yOffset: chromeOffsetPt, palette: palette, in: ctx)
 
         ctx.restoreGState()
     }
@@ -591,8 +648,8 @@ public final class FilmFrameRenderer: @unchecked Sendable {
         ctx.restoreGState()
     }
 
-    private func drawStepCornerBadge(index: Int, palette: FilmThemePalette, in ctx: CGContext) {
-        let badgeRect = CGRect(x: 14, y: 14, width: 34, height: 24)
+    private func drawStepCornerBadge(index: Int, yOffset: CGFloat = 0, palette: FilmThemePalette, in ctx: CGContext) {
+        let badgeRect = CGRect(x: 14, y: 14 + yOffset, width: 34, height: 24)
         let path = CGPath(roundedRect: badgeRect, cornerWidth: 7, cornerHeight: 7, transform: nil)
 
         ctx.saveGState()

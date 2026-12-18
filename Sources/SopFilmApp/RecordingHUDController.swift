@@ -154,12 +154,12 @@ private struct RecordingHUDView: View {
             .buttonStyle(.plain)
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 10)
+        .padding(.vertical, 8)
         .background(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(Color(red: 0.09, green: 0.10, blue: 0.13).opacity(0.94))
+            Capsule(style: .continuous)
+                .fill(Color(red: 0.043, green: 0.051, blue: 0.067).opacity(0.95))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    Capsule(style: .continuous)
                         .stroke(Color.white.opacity(0.16), lineWidth: 1)
                 )
         )

@@ -356,16 +356,16 @@
           display: inline-flex;
           align-items: center;
           gap: 10px;
-          padding: 8px 10px 8px 14px;
+          padding: 7px 9px 7px 14px;
           border-radius: 999px;
-          background: rgba(20, 22, 28, 0.92);
-          border: 1px solid rgba(245, 158, 11, 0.42);
-          box-shadow: 0 12px 32px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.10);
-          color: #F4F4F5;
-          font-size: 13px;
+          background: rgba(11, 13, 17, 0.94);
+          border: 1px solid rgba(255, 255, 255, 0.16);
+          box-shadow: 0 14px 34px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+          color: #F3F4F6;
+          font-size: 12.5px;
           line-height: 1;
-          backdrop-filter: blur(12px);
-          -webkit-backdrop-filter: blur(12px);
+          backdrop-filter: blur(14px);
+          -webkit-backdrop-filter: blur(14px);
         }
         .dot {
           width: 9px;

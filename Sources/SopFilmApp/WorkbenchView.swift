@@ -11,6 +11,11 @@ public struct WorkbenchView: View {
     @State private var lastDragTranslation: CGSize = .zero
     @State private var showReplaceWithDemoConfirm: Bool = false
     @State private var isHoveringMinimapHotspot: Bool = false
+    @State private var pulseReadyDot: Bool = false
+
+    private var isSciFiShell: Bool {
+        viewModel.shellStyle == .scifi
+    }
 
     public init(viewModel: WorkbenchViewModel) {
         self.viewModel = viewModel
@@ -33,7 +38,12 @@ public struct WorkbenchView: View {
             }
         }
         .frame(minWidth: 720, minHeight: 580)
-        .background(Color(nsColor: .windowBackgroundColor))
+        .background(
+            ZStack {
+                Color(nsColor: .windowBackgroundColor)
+                GridBackdropView()
+            }
+        )
         .overlay(alignment: .bottom) {
             if let toast = viewModel.statusToast {
                 toastPill(toast)
@@ -140,7 +150,36 @@ public struct WorkbenchView: View {
             }
             .buttonStyle(.bordered)
             .fixedSize(horizontal: true, vertical: false)
+
+            readyStatusPill
         }
+    }
+
+    private var readyStatusPill: some View {
+        let accentColor: Color = isSciFiShell ? Color(red: 0.133, green: 0.827, blue: 0.933) : Color.green
+        return HStack(spacing: 6) {
+            Circle()
+                .fill(accentColor)
+                .frame(width: 6, height: 6)
+                .opacity(pulseReadyDot ? 0.45 : 1.0)
+                .scaleEffect(pulseReadyDot ? 0.82 : 1.0)
+                .onAppear {
+                    withAnimation(.easeInOut(duration: 1.4).repeatForever(autoreverses: true)) {
+                        pulseReadyDot = true
+                    }
+                }
+            Text(String(format: "READY · %02d FRAMES", viewModel.steps.count))
+                .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                .foregroundStyle(accentColor)
+        }
+        .padding(.horizontal, 9)
+        .padding(.vertical, 4)
+        .background(accentColor.opacity(0.10), in: RoundedRectangle(cornerRadius: isSciFiShell ? 0 : 999))
+        .overlay(
+            RoundedRectangle(cornerRadius: isSciFiShell ? 0 : 999)
+                .stroke(accentColor.opacity(0.35), lineWidth: 1)
+        )
+        .fixedSize(horizontal: true, vertical: false)
     }
 
     private var primaryWorkflowRightControls: some View {
@@ -216,6 +255,7 @@ public struct WorkbenchView: View {
             HStack(spacing: 10) {
                 themePillsBar
                 Divider().frame(height: 18)
+                shellStylePicker
                 aspectRatioPicker
                 globalViewModePicker
                 globalCursorToggleButton
@@ -228,6 +268,7 @@ public struct WorkbenchView: View {
                     themePillsBar
                 }
                 HStack(spacing: 8) {
+                    shellStylePicker
                     aspectRatioPicker
                     globalViewModePicker
                     globalCursorToggleButton
@@ -236,6 +277,18 @@ public struct WorkbenchView: View {
                 }
             }
         }
+    }
+
+    private var shellStylePicker: some View {
+        Picker("", selection: $viewModel.shellStyle) {
+            Text("Linear 极简").tag(WorkbenchShellStyle.linear)
+            Text("航天控制台").tag(WorkbenchShellStyle.scifi)
+        }
+        .labelsHidden()
+        .pickerStyle(.segmented)
+        .frame(width: 158)
+        .fixedSize(horizontal: true, vertical: false)
+        .help("切换工作台外壳风格：Linear 极简暗黑 / 航天控制台")
     }
 
     private var themePillsBar: some View {
@@ -336,68 +389,44 @@ public struct WorkbenchView: View {
         .help("切换完整长图总览与单步特写精修")
     }
 
-    // MARK: - Permission Guidance Banner
+    // MARK: - Compact Permission Status Strip (De-noised)
 
     private var permissionBanner: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .center, spacing: 10) {
-                Image(systemName: "lock.shield")
-                    .font(.system(size: 15))
-                    .foregroundStyle(.orange)
+        HStack(spacing: 10) {
+            Image(systemName: "lock.shield")
+                .font(.system(size: 12.5))
+                .foregroundStyle(.orange)
 
-                Text("需要系统权限才能实时录屏与识别控件（未授权也可先点「载入示例胶片」预览全部效果）")
-                    .font(.system(size: 12.5, weight: .medium))
-                    .fixedSize(horizontal: false, vertical: true)
-
-                Spacer(minLength: 8)
-
-                HStack(spacing: 6) {
-                    if !viewModel.permissionStatus.screenRecordingGranted {
-                        Button("开启屏幕录制") {
-                            viewModel.requestScreenRecording()
-                        }
-                        .controlSize(.small)
-                        .fixedSize(horizontal: true, vertical: false)
-                    }
-                    if !viewModel.permissionStatus.accessibilityGranted {
-                        Button("开启辅助功能") {
-                            viewModel.requestAccessibility()
-                        }
-                        .controlSize(.small)
-                        .fixedSize(horizontal: true, vertical: false)
-                    }
-                    Button("刷新状态") {
-                        viewModel.refreshPermissions()
-                    }
-                    .controlSize(.small)
-                    .fixedSize(horizontal: true, vertical: false)
-                }
-            }
-
-            HStack(spacing: 12) {
-                Label(
-                    viewModel.permissionStatus.screenRecordingGranted ? "屏幕录制：已授权" : "屏幕录制：未授权",
-                    systemImage: viewModel.permissionStatus.screenRecordingGranted ? "checkmark.circle.fill" : "exclamationmark.circle"
-                )
-                .foregroundStyle(viewModel.permissionStatus.screenRecordingGranted ? .green : .orange)
-                .font(.system(size: 11.5))
-
-                Label(
-                    viewModel.permissionStatus.accessibilityGranted ? "辅助功能：已授权" : "辅助功能：未授权",
-                    systemImage: viewModel.permissionStatus.accessibilityGranted ? "checkmark.circle.fill" : "exclamationmark.circle"
-                )
-                .foregroundStyle(viewModel.permissionStatus.accessibilityGranted ? .green : .orange)
-                .font(.system(size: 11.5))
-            }
-
-            Text("提示：首次开启「屏幕录制」权限后，如状态未立即变绿，请退出并重开一次 SopFilm 生效。")
+            Text("需要屏幕录制与辅助功能权限以实时录屏（未授权也可点「载入示例胶片」预览）")
                 .font(.system(size: 11.5))
                 .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+                .lineLimit(1)
+                .truncationMode(.tail)
+
+            Spacer(minLength: 8)
+
+            HStack(spacing: 6) {
+                if !viewModel.permissionStatus.screenRecordingGranted {
+                    Button("开启录屏") {
+                        viewModel.requestScreenRecording()
+                    }
+                    .controlSize(.mini)
+                }
+                if !viewModel.permissionStatus.accessibilityGranted {
+                    Button("开启辅助功能") {
+                        viewModel.requestAccessibility()
+                    }
+                    .controlSize(.mini)
+                }
+                Button("刷新") {
+                    viewModel.refreshPermissions()
+                }
+                .controlSize(.mini)
+            }
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 9)
-        .background(Color.orange.opacity(0.08))
+        .padding(.vertical, 6)
+        .background(Color.orange.opacity(0.06))
     }
 
     // MARK: - Empty Welcome State
@@ -462,8 +491,8 @@ public struct WorkbenchView: View {
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(.secondary)
                 Spacer()
-                Text("点击单帧精修")
-                    .font(.system(size: 10.5))
+                Text("TIMELINE")
+                    .font(.system(size: 10, weight: .medium, design: .monospaced))
                     .foregroundStyle(.tertiary)
             }
             .padding(.horizontal, 12)
@@ -823,60 +852,83 @@ public struct WorkbenchView: View {
                         let effectiveMode = viewModel.effectiveViewMode(for: step)
                         let cursorVisible = viewModel.effectiveShowCursor(for: step)
                         VStack(alignment: .leading, spacing: 8) {
-                            Text("视角与构图")
-                                .font(.system(size: 11.5, weight: .semibold))
-                                .foregroundStyle(.secondary)
-
-                            Picker(
-                                "",
-                                selection: Binding(
-                                    get: { effectiveMode },
-                                    set: { viewModel.setStepViewMode(for: step.stepId, mode: $0) }
-                                )
-                            ) {
-                                Text("智能特写").tag(StepViewMode.closeup)
-                                Text("完整大屏").tag(StepViewMode.full)
+                            HStack {
+                                Text("画框装帧增强")
+                                    .font(.system(size: 11.5, weight: .semibold))
+                                    .foregroundStyle(.secondary)
+                                Spacer()
+                                Text("FRAMING")
+                                    .font(.system(size: 10, weight: .medium, design: .monospaced))
+                                    .foregroundStyle(.tertiary)
                             }
-                            .labelsHidden()
-                            .pickerStyle(.segmented)
+
+                            Toggle(isOn: $viewModel.showWindowChrome) {
+                                Text("极简浏览器窗口顶栏")
+                                    .font(.system(size: 12, weight: .medium))
+                            }
+                            .toggleStyle(.switch)
+                            .controlSize(.small)
+
+                            Toggle(isOn: Binding(
+                                get: { effectiveMode == .full },
+                                set: { viewModel.setStepViewMode(for: step.stepId, mode: $0 ? .full : .closeup) }
+                            )) {
+                                Text("仅显示大屏（多屏截图）")
+                                    .font(.system(size: 12, weight: .medium))
+                            }
+                            .toggleStyle(.switch)
+                            .controlSize(.small)
 
                             Toggle(isOn: Binding(
                                 get: { cursorVisible },
                                 set: { viewModel.setStepShowCursor(for: step.stepId, show: $0) }
                             )) {
-                                VStack(alignment: .leading, spacing: 1) {
-                                    Text("显示鼠标指针与波纹")
-                                        .font(.system(size: 12, weight: .medium))
-                                    Text("大屏视图可关闭以避免遮挡小控件")
-                                        .font(.system(size: 10.5))
-                                        .foregroundStyle(.secondary)
-                                }
+                                Text("显示鼠标指针与波纹")
+                                    .font(.system(size: 12, weight: .medium))
                             }
                             .toggleStyle(.switch)
                             .controlSize(.small)
 
                             Divider()
 
-                            LabeledContent("放大倍率") {
-                                Text(
-                                    effectiveMode == .full
-                                        ? "完整大屏（全景）"
-                                        : String(format: "%.2fx (上限 1.60x)", framing.zoomFactor)
-                                )
-                                .font(.system(size: 11.5, design: .monospaced))
+                            HStack {
+                                Text("构图与输出指标")
+                                    .font(.system(size: 11.5, weight: .semibold))
+                                    .foregroundStyle(.secondary)
+                                Spacer()
+                                Text("TELEMETRY")
+                                    .font(.system(size: 10, weight: .medium, design: .monospaced))
+                                    .foregroundStyle(.tertiary)
                             }
-                            LabeledContent("目标拾取") {
+
+                            LabeledContent {
+                                Text(effectiveMode == .full ? "1.00x (FULL)" : String(format: "%.2fx", framing.zoomFactor))
+                                    .font(.system(size: 11.5, design: .monospaced))
+                            } label: {
+                                Text("ZOOM_FACTOR")
+                                    .font(.system(size: 10, design: .monospaced))
+                                    .foregroundStyle(.secondary)
+                            }
+
+                            LabeledContent {
                                 Text(step.targetRectNorm.source.displayBadge)
                                     .font(.system(size: 11.5))
+                            } label: {
+                                Text("TARGET")
+                                    .font(.system(size: 10, design: .monospaced))
+                                    .foregroundStyle(.secondary)
                             }
-                            LabeledContent("雷达小地图") {
-                                Text(
-                                    effectiveMode == .full
-                                        ? "大屏全景无需"
-                                        : (framing.minimap.map { cornerLabel($0.corner) } ?? "全景无需开启")
-                                )
-                                .font(.system(size: 11.5))
+
+                            LabeledContent {
+                                Text("100% LOCAL")
+                                    .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
+                                    .foregroundStyle(.green)
+                            } label: {
+                                Text("PRIVACY")
+                                    .font(.system(size: 10, design: .monospaced))
+                                    .foregroundStyle(.secondary)
                             }
+
                             if effectiveMode == .closeup, step.customFocusNorm != nil {
                                 Button("重置为自动构图焦点") {
                                     viewModel.resetFocus(for: step.stepId)
@@ -885,8 +937,26 @@ public struct WorkbenchView: View {
                             }
                         }
                         .font(.system(size: 12))
-                        .padding(10)
-                        .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
+                        .padding(11)
+                        .background(
+                            Group {
+                                if isSciFiShell {
+                                    ChamferedShape(cut: 10)
+                                        .fill(Color.primary.opacity(0.04))
+                                } else {
+                                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                        .fill(Color.primary.opacity(0.04))
+                                }
+                            }
+                        )
+                        .overlay {
+                            if isSciFiShell {
+                                CornerBracketsOverlay(color: Color(red: 0.133, green: 0.827, blue: 0.933))
+                            } else {
+                                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                    .stroke(Color.primary.opacity(0.08), lineWidth: 1)
+                            }
+                        }
                     }
 
                     // Privacy Masks Section
@@ -1041,5 +1111,70 @@ private struct AIPolishSettingsSheet: View {
         }
         .padding(20)
         .frame(width: 440)
+    }
+}
+
+// MARK: - Aesthetic Helpers (Grid Backdrop, Chamfered Panels, L-Brackets)
+
+private struct GridBackdropView: View {
+    var body: some View {
+        Canvas { context, size in
+            let spacing: CGFloat = 32
+            var path = Path()
+            var x: CGFloat = 0
+            while x <= size.width {
+                path.move(to: CGPoint(x: x, y: 0))
+                path.addLine(to: CGPoint(x: x, y: size.height))
+                x += spacing
+            }
+            var y: CGFloat = 0
+            while y <= size.height {
+                path.move(to: CGPoint(x: 0, y: y))
+                path.addLine(to: CGPoint(x: size.width, y: y))
+                y += spacing
+            }
+            context.stroke(path, with: .color(Color.white.opacity(0.02)), lineWidth: 1)
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+private struct ChamferedShape: Shape {
+    var cut: CGFloat = 10
+
+    func path(in rect: CGRect) -> Path {
+        var p = Path()
+        p.move(to: CGPoint(x: rect.minX, y: rect.minY))
+        p.addLine(to: CGPoint(x: rect.maxX - cut, y: rect.minY))
+        p.addLine(to: CGPoint(x: rect.maxX, y: rect.minY + cut))
+        p.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
+        p.addLine(to: CGPoint(x: rect.minX + cut, y: rect.maxY))
+        p.addLine(to: CGPoint(x: rect.minX, y: rect.maxY - cut))
+        p.closeSubpath()
+        return p
+    }
+}
+
+private struct CornerBracketsOverlay: View {
+    var color: Color
+    var len: CGFloat = 9
+
+    var body: some View {
+        GeometryReader { geo in
+            let w = geo.size.width
+            let h = geo.size.height
+            Path { p in
+                // Top-left L
+                p.move(to: CGPoint(x: 0, y: len))
+                p.addLine(to: CGPoint(x: 0, y: 0))
+                p.addLine(to: CGPoint(x: len, y: 0))
+                // Bottom-right L
+                p.move(to: CGPoint(x: w - len, y: h))
+                p.addLine(to: CGPoint(x: w, y: h))
+                p.addLine(to: CGPoint(x: w, y: h - len))
+            }
+            .stroke(color.opacity(0.85), lineWidth: 1.5)
+        }
+        .allowsHitTesting(false)
     }
 }

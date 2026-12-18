@@ -14,6 +14,13 @@ public enum PreviewMode: String, CaseIterable, Identifiable {
     public var id: String { rawValue }
 }
 
+public enum WorkbenchShellStyle: String, CaseIterable, Identifiable {
+    case linear = "Linear 极简暗黑"
+    case scifi = "航天控制台"
+
+    public var id: String { rawValue }
+}
+
 /// Central view model driving both the Recording HUD and the 5-Second Film Workbench.
 /// All heavy CoreGraphics frame & long-strip rendering runs off the main thread with cancellation
 /// and debouncing so title typing and focus dragging stay completely smooth.
@@ -28,6 +35,10 @@ public final class WorkbenchViewModel: ObservableObject {
     }
     @Published public var selectedViewMode: StepViewMode = .closeup
     @Published public var showCursor: Bool = true
+    @Published public var showWindowChrome: Bool = true {
+        didSet { rerenderAll() }
+    }
+    @Published public var shellStyle: WorkbenchShellStyle = .linear
     @Published public var previewMode: PreviewMode = .longStrip
     @Published public var documentTitle: String = ""
     @Published public var selectedStepID: UUID?
@@ -106,6 +117,7 @@ public final class WorkbenchViewModel: ObservableObject {
             aspectRatio: selectedAspectRatio,
             viewMode: selectedViewMode,
             showCursor: showCursor,
+            showWindowChrome: showWindowChrome,
             scale: 2.0
         )
     }

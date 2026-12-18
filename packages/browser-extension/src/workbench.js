@@ -43,10 +43,12 @@ const CORNER_LABELS = {
 const state = {
   steps: [],
   documentTitle: '',
+  shell: 'linear',
   theme: 'darkroomSilver',
   aspectRatio: '16:10',
   viewMode: 'closeup',
   showCursor: true,
+  showWindowChrome: true,
   selectedIndex: 0,
   isDemo: false,
   renderedDataUrls: [],
@@ -56,12 +58,17 @@ const state = {
 
 // DOM references
 const docTitleInput = document.getElementById('docTitleInput');
+const statusPillText = document.getElementById('statusPillText');
+const shellGroup = document.getElementById('shellGroup');
 const themeGroup = document.getElementById('themeGroup');
 const aspectGroup = document.getElementById('aspectGroup');
 const viewModeGroup = document.getElementById('viewModeGroup');
 const globalCursorBtn = document.getElementById('globalCursorBtn');
-const stepViewModeGroup = document.getElementById('stepViewModeGroup');
+const chromeToggle = document.getElementById('chromeToggle');
+const stepFullToggle = document.getElementById('stepFullToggle');
 const stepCursorToggle = document.getElementById('stepCursorToggle');
+const railCountLabel = document.getElementById('railCountLabel');
+const railList = document.getElementById('railList');
 const loadDemoBtn = document.getElementById('loadDemoBtn');
 const exportHtmlBtn = document.getElementById('exportHtmlBtn');
 const downloadPngBtn = document.getElementById('downloadPngBtn');
@@ -107,6 +114,7 @@ function getRenderOptions() {
     aspectRatio: state.aspectRatio,
     viewMode: state.viewMode,
     showCursor: state.showCursor,
+    showWindowChrome: state.showWindowChrome,
     scale: 2.0,
   };
 }
@@ -136,6 +144,10 @@ function buildThemeButtons() {
 }
 
 function updateControlHighlight() {
+  document.body.classList.toggle('scifi-mode', state.shell === 'scifi');
+  for (const btn of shellGroup.querySelectorAll('.seg-btn')) {
+    btn.classList.toggle('active', btn.dataset.shell === state.shell);
+  }
   for (const btn of themeGroup.querySelectorAll('.seg-btn')) {
     btn.classList.toggle('active', btn.dataset.theme === state.theme);
   }
@@ -147,6 +159,7 @@ function updateControlHighlight() {
   }
   globalCursorBtn.classList.toggle('active', state.showCursor);
   globalCursorBtn.textContent = state.showCursor ? '显示鼠标' : '已隐藏鼠标';
+  chromeToggle.checked = state.showWindowChrome;
 }
 
 function applyOverviewPalette() {
@@ -187,9 +200,12 @@ async function renderAll() {
   copyLongStripBtn.disabled = !hasSteps;
   downloadPngBtn.disabled = !hasSteps;
   exportHtmlBtn.disabled = !hasSteps;
+  statusPillText.textContent = `READY · ${String(state.steps.length).padStart(2, '0')} FRAMES`;
+  railCountLabel.textContent = `胶片分镜 (${state.steps.length})`;
 
   if (!hasSteps) {
-    framesList.innerHTML = '<div class="empty-state">暂无录制步骤。可点击右上角「4 步示例预览」体验，或在目标网页打开插件录制。</div>';
+    framesList.innerHTML = '<div class="empty-state">暂无录制步骤。可点击右上角「示例预览」体验，或在目标网页打开插件录制。</div>';
+    railList.innerHTML = '<div style="padding:14px;font-size:12px;color:var(--muted);">暂无分镜</div>';
     state.renderedDataUrls = [];
     state.renderedFramings = [];
     renderInspector();
@@ -214,13 +230,48 @@ async function renderAll() {
   state.renderedFramings = nextFramings;
 
   framesList.innerHTML = '';
+  railList.innerHTML = '';
   state.renderedDataUrls.forEach((url, idx) => {
     const slot = buildFrameSlot(url, idx);
     framesList.appendChild(slot);
+    railList.appendChild(buildRailItem(url, idx));
   });
 
-  stageSummary.textContent = `完整胶片长图总览（共 ${state.steps.length} 帧 · @2x 高清）· 点击小地图可切换完整大屏`;
+  stageSummary.textContent = `TIP: 点击左下角小地图可直接切换为大屏视图 · 共 ${state.steps.length} 帧`;
   renderInspector();
+}
+
+function buildRailItem(url, idx) {
+  const item = document.createElement('div');
+  item.className = 'rail-item' + (idx === state.selectedIndex ? ' active' : '');
+  item.dataset.index = String(idx);
+
+  const img = document.createElement('img');
+  img.className = 'rail-thumb';
+  img.src = url;
+  img.alt = resolveStepTitle(state.steps[idx]);
+
+  const meta = document.createElement('div');
+  meta.className = 'rail-meta';
+  const badge = document.createElement('span');
+  badge.className = 'rail-idx';
+  badge.textContent = String(idx + 1).padStart(2, '0');
+  const title = document.createElement('span');
+  title.className = 'rail-title';
+  title.textContent = resolveStepTitle(state.steps[idx]);
+  meta.appendChild(badge);
+  meta.appendChild(title);
+
+  item.appendChild(img);
+  item.appendChild(meta);
+  item.addEventListener('click', () => {
+    state.selectedIndex = idx;
+    syncSelectedSlots();
+    renderInspector();
+    const targetSlot = framesList.querySelector(`.frame-slot[data-index="${idx}"]`);
+    targetSlot?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  });
+  return item;
 }
 
 function getEffectiveStepViewMode(step) {
@@ -355,6 +406,12 @@ async function reRenderSingleStep(idx) {
   const slotImg = slot?.querySelector('img');
   if (slotImg) slotImg.src = url;
   if (slot) attachSlotInteractiveControls(slot, idx);
+
+  const railImg = railList.querySelector(`.rail-item[data-index="${idx}"] .rail-thumb`);
+  const railTitle = railList.querySelector(`.rail-item[data-index="${idx}"] .rail-title`);
+  if (railImg) railImg.src = url;
+  if (railTitle) railTitle.textContent = resolveStepTitle(state.steps[idx]);
+
   if (idx === state.selectedIndex) {
     inspPreviewImg.src = url;
   }
@@ -368,6 +425,10 @@ function syncSelectedSlots() {
     slot.classList.toggle('selected', active);
     const tag = slot.querySelector('.frame-overlay-tag');
     if (tag) tag.textContent = active ? `第 ${i + 1} 帧 · 精修中` : `点击精修第 ${i + 1} 帧`;
+  });
+  const railItems = railList.querySelectorAll('.rail-item');
+  railItems.forEach((item) => {
+    item.classList.toggle('active', Number(item.dataset.index) === state.selectedIndex);
   });
 }
 
@@ -389,9 +450,7 @@ function renderInspector() {
     moveUpBtn.disabled = true;
     moveDownBtn.disabled = true;
     deleteStepBtn.disabled = true;
-    for (const btn of stepViewModeGroup.querySelectorAll('.seg-btn')) {
-      btn.disabled = true;
-    }
+    stepFullToggle.disabled = true;
     stepCursorToggle.disabled = true;
     return;
   }
@@ -403,36 +462,34 @@ function renderInspector() {
 
   stepTitleInput.value = resolveStepTitle(step);
 
-  // Metrics chips
+  // Telemetry metrics rows
   inspMetrics.innerHTML = '';
-  const chips = [];
   const effectiveMode = getEffectiveStepViewMode(step);
-  if (framing) {
-    if (effectiveMode === 'full') {
-      chips.push('完整大屏');
-    } else {
-      chips.push(`特写 ${framing.zoomFactor.toFixed(2)}x`);
-      chips.push(framing.minimap ? `雷达小地图：${CORNER_LABELS[framing.minimap.corner] || framing.minimap.corner}` : '小地图：全景无需');
-    }
-  }
-  for (const btn of stepViewModeGroup.querySelectorAll('.seg-btn')) {
-    btn.classList.toggle('active', btn.dataset.stepView === effectiveMode);
-    btn.disabled = false;
-  }
   const cursorVisible = getEffectiveStepShowCursor(step);
+  stepFullToggle.disabled = false;
+  stepFullToggle.checked = effectiveMode === 'full';
   stepCursorToggle.disabled = false;
   stepCursorToggle.checked = cursorVisible;
-  if (!cursorVisible) {
-    chips.push('已隐藏鼠标');
-  }
-  chips.push(TARGET_SOURCE_LABELS[step.targetRectNorm?.source] || 'DOM 语义');
-  if (step.windowContext?.appName) chips.push(step.windowContext.appName);
 
-  for (const text of chips) {
-    const el = document.createElement('span');
-    el.className = 'metric-chip';
-    el.textContent = text;
-    inspMetrics.appendChild(el);
+  const telemetryRows = [
+    ['ZOOM_FACTOR', effectiveMode === 'full' ? '1.00x (FULL)' : `${(framing?.zoomFactor || 1).toFixed(2)}x`],
+    ['TARGET', TARGET_SOURCE_LABELS[step.targetRectNorm?.source] || 'DOM 语义'],
+    ['PRIVACY', '100% LOCAL'],
+  ];
+  for (const [lbl, val] of telemetryRows) {
+    const row = document.createElement('div');
+    row.className = 'insp-row';
+    const k = document.createElement('span');
+    k.className = 'mono-label';
+    k.textContent = lbl;
+    const v = document.createElement('span');
+    v.style.fontFamily = 'var(--mono)';
+    v.style.fontSize = '11.5px';
+    if (lbl === 'PRIVACY') v.style.color = 'var(--green)';
+    v.textContent = val;
+    row.appendChild(k);
+    row.appendChild(v);
+    inspMetrics.appendChild(row);
   }
 
   // Sensitive regions toggles
@@ -534,12 +591,23 @@ viewModeGroup.addEventListener('click', async (e) => {
   showToast(nextMode === 'full' ? '已切换为全部只显示大屏' : '已切换为全部智能特写');
 });
 
-stepViewModeGroup.addEventListener('click', (e) => {
+shellGroup.addEventListener('click', (e) => {
   const btn = e.target.closest('.seg-btn');
-  if (!btn || !btn.dataset.stepView) return;
-  const targetMode = btn.dataset.stepView === 'full' ? 'full' : 'closeup';
-  if (getEffectiveStepViewMode(state.steps[state.selectedIndex]) === targetMode) return;
-  toggleStepViewMode(state.selectedIndex, targetMode);
+  if (!btn || !btn.dataset.shell) return;
+  if (state.shell === btn.dataset.shell) return;
+  state.shell = btn.dataset.shell;
+  updateControlHighlight();
+  showToast(state.shell === 'scifi' ? '已切换为航天控制台风格' : '已切换为 Linear 极简暗黑风格');
+});
+
+chromeToggle.addEventListener('change', async () => {
+  state.showWindowChrome = chromeToggle.checked;
+  await renderAll();
+  showToast(state.showWindowChrome ? '已开启极简窗口顶栏装帧' : '已关闭窗口顶栏装帧');
+});
+
+stepFullToggle.addEventListener('change', () => {
+  toggleStepViewMode(state.selectedIndex, stepFullToggle.checked ? 'full' : 'closeup');
 });
 
 globalCursorBtn.addEventListener('click', async () => {
