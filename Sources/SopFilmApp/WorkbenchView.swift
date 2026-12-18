@@ -17,6 +17,16 @@ public struct WorkbenchView: View {
         viewModel.shellStyle == .scifi
     }
 
+    // Demo-matched Studio Dark Palette
+    private let studioBg = Color(red: 0.043, green: 0.051, blue: 0.067)      // #0B0D11
+    private let studioPanel = Color(red: 0.067, green: 0.078, blue: 0.106)   // #11141B
+    private let studioPanel2 = Color(red: 0.090, green: 0.106, blue: 0.141)  // #171B24
+    private let studioTopbar = Color(red: 0.051, green: 0.063, blue: 0.090)  // #0D1017
+    private let studioAccent = Color(red: 0.961, green: 0.620, blue: 0.043)  // #F59E0B
+    private let studioCyan = Color(red: 0.133, green: 0.827, blue: 0.933)    // #22D3EE
+    private let studioBorder = Color.white.opacity(0.08)
+    private let studioBorderStrong = Color.white.opacity(0.16)
+
     public init(viewModel: WorkbenchViewModel) {
         self.viewModel = viewModel
     }
@@ -38,9 +48,10 @@ public struct WorkbenchView: View {
             }
         }
         .frame(minWidth: 720, minHeight: 580)
+        .preferredColorScheme(.dark)
         .background(
             ZStack {
-                Color(nsColor: .windowBackgroundColor)
+                studioBg
                 GridBackdropView()
             }
         )
@@ -79,22 +90,196 @@ public struct WorkbenchView: View {
         }
     }
 
-    // MARK: - Top Two-Row Adaptive Action Bar
+    // MARK: - Top Minimalist Single-Row Action Bar (Demo-Matched)
 
     private var topActionBar: some View {
-        VStack(spacing: 0) {
-            primaryWorkflowBar
-                .padding(.horizontal, 14)
-                .padding(.vertical, 9)
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 10) {
+                HStack(spacing: 8) {
+                    Text("SF")
+                        .font(.system(size: 11.5, weight: .heavy, design: .monospaced))
+                        .foregroundStyle(studioBg)
+                        .frame(width: 24, height: 24)
+                        .background(studioAccent, in: RoundedRectangle(cornerRadius: isSciFiShell ? 0 : 6, style: .continuous))
 
-            Divider()
-                .opacity(0.65)
+                    readyStatusPill
 
-            filmStyleAndPreviewBar
-                .padding(.horizontal, 14)
-                .padding(.vertical, 8)
-                .background(Color(nsColor: .controlBackgroundColor).opacity(0.45))
+                    Button(action: { viewModel.toggleRecording() }) {
+                        HStack(spacing: 5) {
+                            Image(systemName: viewModel.isRecording ? "stop.circle.fill" : "record.circle")
+                                .foregroundStyle(viewModel.isRecording ? .white : .red)
+                            Text(viewModel.isRecording ? "停止 (⌥⇧R)" : "录制 (⌥⇧R)")
+                                .font(.system(size: 12, weight: .semibold))
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(
+                            viewModel.isRecording ? Color.red : studioPanel2,
+                            in: studioControlShape(radius: 7)
+                        )
+                        .overlay(studioControlShape(radius: 7).stroke(viewModel.isRecording ? Color.red : studioBorderStrong, lineWidth: 1))
+                        .foregroundStyle(.white)
+                    }
+                    .buttonStyle(.plain)
+
+                    Button(action: {
+                        if !viewModel.steps.isEmpty && !viewModel.isDemoSession {
+                            showReplaceWithDemoConfirm = true
+                        } else {
+                            viewModel.loadDemoSample()
+                        }
+                    }) {
+                        Text("示例预览")
+                            .font(.system(size: 12, weight: .medium))
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(studioPanel2, in: studioControlShape(radius: 7))
+                            .overlay(studioControlShape(radius: 7).stroke(studioBorderStrong, lineWidth: 1))
+                            .foregroundStyle(.white.opacity(0.9))
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                Divider().frame(height: 18).overlay(studioBorder)
+
+                HStack(spacing: 6) {
+                    studioSegmented(
+                        items: [(WorkbenchShellStyle.linear, "Linear 极简"), (WorkbenchShellStyle.scifi, "航天控制台")],
+                        selection: viewModel.shellStyle,
+                        onSelect: { viewModel.shellStyle = $0 }
+                    )
+
+                    studioSegmented(
+                        items: [(StepViewMode.closeup, "智能特写"), (StepViewMode.full, "仅显示大屏")],
+                        selection: viewModel.selectedViewMode,
+                        onSelect: { viewModel.setGlobalViewMode($0) }
+                    )
+
+                    Button(action: { viewModel.toggleGlobalShowCursor() }) {
+                        Text(viewModel.showCursor ? "显示鼠标" : "已隐藏鼠标")
+                            .font(.system(size: 11.5, weight: .medium))
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 5)
+                            .background(
+                                viewModel.showCursor ? Color.white.opacity(0.10) : studioPanel2,
+                                in: studioControlShape(radius: 7)
+                            )
+                            .overlay(studioControlShape(radius: 7).stroke(studioBorder, lineWidth: 1))
+                            .foregroundStyle(viewModel.showCursor ? .white : .secondary)
+                    }
+                    .buttonStyle(.plain)
+
+                    studioSegmented(
+                        items: [(FilmAspectRatio.ratio16x10, "16:10"), (FilmAspectRatio.ratio4x3, "4:3")],
+                        selection: viewModel.selectedAspectRatio,
+                        onSelect: { viewModel.selectedAspectRatio = $0 }
+                    )
+                }
+
+                Divider().frame(height: 18).overlay(studioBorder)
+
+                HStack(spacing: 6) {
+                    Button(action: { viewModel.exportLongStripPNG() }) {
+                        Text("PNG")
+                            .font(.system(size: 12, weight: .medium))
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(studioPanel2, in: studioControlShape(radius: 7))
+                            .overlay(studioControlShape(radius: 7).stroke(studioBorderStrong, lineWidth: 1))
+                            .foregroundStyle(viewModel.steps.isEmpty ? Color.secondary : Color.white)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(viewModel.steps.isEmpty)
+
+                    Button(action: { viewModel.exportInteractiveHTML() }) {
+                        Text("导出 HTML")
+                            .font(.system(size: 12, weight: .medium))
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(studioPanel2, in: studioControlShape(radius: 7))
+                            .overlay(studioControlShape(radius: 7).stroke(studioBorderStrong, lineWidth: 1))
+                            .foregroundStyle(viewModel.steps.isEmpty ? Color.secondary : Color.white)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(viewModel.steps.isEmpty)
+
+                    Button(action: { viewModel.copyLongStripToClipboard() }) {
+                        Text("复制 @2x 长图")
+                            .font(.system(size: 12, weight: .bold))
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 5)
+                            .background(
+                                viewModel.steps.isEmpty ? studioAccent.opacity(0.45) : studioAccent,
+                                in: studioControlShape(radius: 7)
+                            )
+                            .foregroundStyle(studioBg)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(viewModel.steps.isEmpty)
+
+                    Menu {
+                        Button {
+                            Task { await viewModel.runAIPolish() }
+                        } label: {
+                            Label("立即润色步骤文案", systemImage: "wand.and.stars")
+                        }
+                        .disabled(viewModel.steps.isEmpty || viewModel.isPolishingCopy)
+                        Divider()
+                        Button {
+                            viewModel.showAIPolishSheet = true
+                        } label: {
+                            Label("AI 润色与接口设置…", systemImage: "slider.horizontal.3")
+                        }
+                    } label: {
+                        Image(systemName: "wand.and.stars")
+                            .font(.system(size: 12))
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 5)
+                            .background(studioPanel2, in: studioControlShape(radius: 7))
+                            .overlay(studioControlShape(radius: 7).stroke(studioBorderStrong, lineWidth: 1))
+                    }
+                    .menuStyle(.borderlessButton)
+                    .fixedSize()
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 9)
         }
+        .background(studioTopbar.opacity(0.96))
+    }
+
+    private func studioControlShape(radius: CGFloat) -> AnyShape {
+        if isSciFiShell {
+            return AnyShape(ChamferedShape(cut: 7))
+        }
+        return AnyShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
+    }
+
+    private func studioSegmented<T: Hashable>(
+        items: [(T, String)],
+        selection: T,
+        onSelect: @escaping (T) -> Void
+    ) -> some View {
+        HStack(spacing: 2) {
+            ForEach(items, id: \.0) { value, label in
+                let isSelected = selection == value
+                Button(action: { onSelect(value) }) {
+                    Text(label)
+                        .font(.system(size: 11.5, weight: isSelected ? .semibold : .medium))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(
+                            isSelected ? Color.white.opacity(0.11) : Color.clear,
+                            in: studioControlShape(radius: 5)
+                        )
+                        .foregroundStyle(isSelected ? .white : .secondary)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(3)
+        .background(studioPanel2, in: studioControlShape(radius: 7))
+        .overlay(studioControlShape(radius: 7).stroke(studioBorder, lineWidth: 1))
     }
 
     /// Row 1: Primary workflow controls (Record / Demo on left; Copy / Export / AI Polish on right).
@@ -434,35 +619,52 @@ public struct WorkbenchView: View {
     private var emptyStateView: some View {
         VStack(spacing: 18) {
             Spacer()
-            Image(systemName: "film.stack")
-                .font(.system(size: 52))
-                .foregroundStyle(.secondary)
+            VStack(spacing: 16) {
+                Image(systemName: "film.stack")
+                    .font(.system(size: 44))
+                    .foregroundStyle(isSciFiShell ? studioCyan : studioAccent)
 
-            Text("点哪生哪 · SOP 胶片")
-                .font(.system(size: 24, weight: .bold))
+                Text("点哪生哪 · SOP 胶片")
+                    .font(.system(size: 22, weight: .bold))
+                    .foregroundStyle(.white)
 
-            Text("按 ⌥⇧R 一键开始录制：每点击一次自动锁定操作前瞬间，智能居中构图、本地脱敏，5 秒出片。")
-                .font(.system(size: 13.5))
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: 460)
+                Text("按 ⌥⇧R 一键开始录制：每点击一次自动锁定操作前瞬间，智能居中构图、本地脱敏，5 秒出片。")
+                    .font(.system(size: 13))
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: 440)
 
-            HStack(spacing: 12) {
-                Button(action: { viewModel.toggleRecording() }) {
-                    Label("立即开始录制 (⌥⇧R)", systemImage: "record.circle")
-                        .font(.system(size: 13.5, weight: .semibold))
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 8)
+                HStack(spacing: 12) {
+                    Button(action: { viewModel.toggleRecording() }) {
+                        Label("立即开始录制 (⌥⇧R)", systemImage: "record.circle")
+                            .font(.system(size: 13, weight: .bold))
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 8)
+                            .background(studioAccent, in: studioControlShape(radius: 8))
+                            .foregroundStyle(studioBg)
+                    }
+                    .buttonStyle(.plain)
+
+                    Button(action: { viewModel.loadDemoSample() }) {
+                        Label("载入 4 步高保真示例胶片", systemImage: "sparkles")
+                            .font(.system(size: 13, weight: .medium))
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 8)
+                            .background(studioPanel2, in: studioControlShape(radius: 8))
+                            .overlay(studioControlShape(radius: 8).stroke(studioBorderStrong, lineWidth: 1))
+                            .foregroundStyle(.white)
+                    }
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.borderedProminent)
-
-                Button(action: { viewModel.loadDemoSample() }) {
-                    Label("载入 4 步高保真示例胶片", systemImage: "sparkles")
-                        .font(.system(size: 13.5, weight: .medium))
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 8)
+            }
+            .padding(34)
+            .background(studioPanel, in: studioControlShape(radius: 14))
+            .overlay {
+                if isSciFiShell {
+                    CornerBracketsOverlay(color: studioCyan)
+                } else {
+                    RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(studioBorder, lineWidth: 1)
                 }
-                .buttonStyle(.bordered)
             }
             Spacer()
         }
@@ -510,7 +712,7 @@ public struct WorkbenchView: View {
                 .padding(10)
             }
         }
-        .background(Color(nsColor: .controlBackgroundColor).opacity(0.5))
+        .background(studioPanel)
     }
 
     private func stepRailCard(step: SOPStepEvent, isSelected: Bool) -> some View {
@@ -564,13 +766,17 @@ public struct WorkbenchView: View {
         }
         .padding(7)
         .background(
-            isSelected ? Color.accentColor.opacity(0.12) : Color(nsColor: .controlBackgroundColor),
-            in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+            isSelected ? studioAccent.opacity(0.14) : studioPanel2,
+            in: studioControlShape(radius: 9)
         )
-        .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .stroke(isSelected ? Color.accentColor : Color.primary.opacity(0.08), lineWidth: isSelected ? 1.5 : 1)
-        )
+        .overlay {
+            if isSciFiShell && isSelected {
+                CornerBracketsOverlay(color: studioCyan)
+            } else {
+                studioControlShape(radius: 9)
+                    .stroke(isSelected ? studioAccent : studioBorder, lineWidth: isSelected ? 1.5 : 1)
+            }
+        }
         .contentShape(Rectangle())
         .onTapGesture {
             viewModel.selectStepForEditing(step.stepId)
@@ -581,13 +787,26 @@ public struct WorkbenchView: View {
 
     private var centerPreviewStage: some View {
         VStack(spacing: 0) {
+            // Sub-bar on stage: 4 Themes + Preview Mode (LongStrip / SingleFrame)
+            HStack(spacing: 10) {
+                themePillsBar
+                Spacer(minLength: 8)
+                previewModePicker
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 9)
+            .background(studioPanel.opacity(0.65))
+            .overlay(alignment: .bottom) {
+                Divider().overlay(studioBorder)
+            }
+
             if viewModel.previewMode == .longStrip {
                 longStripPreview
             } else if let step = viewModel.selectedStep {
                 singleStepInteractivePreview(step: step)
             }
         }
-        .background(Color(nsColor: .underPageBackgroundColor))
+        .background(Color.clear)
     }
 
     private func singleStepInteractivePreview(step: SOPStepEvent) -> some View {
@@ -1011,7 +1230,7 @@ public struct WorkbenchView: View {
             }
             .padding(14)
         }
-        .background(Color(nsColor: .controlBackgroundColor).opacity(0.45))
+        .background(studioPanel)
     }
 
     // MARK: - Helpers

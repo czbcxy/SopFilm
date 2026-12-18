@@ -159,6 +159,9 @@ public enum WorkbenchWindowFactory {
         )
         window.title = "点哪生哪 · SOP 胶片工作台"
         window.minSize = minimumSize
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.backgroundColor = NSColor(red: 0.043, green: 0.051, blue: 0.067, alpha: 1.0)
+        window.titlebarAppearsTransparent = true
         window.contentViewController = hosting
         window.center()
         window.isReleasedWhenClosed = false
